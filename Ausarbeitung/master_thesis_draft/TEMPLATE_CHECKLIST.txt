@@ -1,0 +1,27 @@
+TEMPLATE INTEGRATION CHECKLIST
+
+[Included] Six main chapters, adapted to the user's thesis (first reference).
+[Included] Registered title and confirmed author/supervisor/programme (photo).
+[Included] JLU logo and title-page metadata (second reference and photo).
+[Included] Student-number and actual-submission-date placeholders.
+[Included] Optional private/contact cover fields; disabled pending need.
+[Included] Abstract; 150--250 words suggested by second reference.
+[Included] Contents, figure list, table list and abbreviations.
+[Included] 12 pt, 1.5 spacing, A4 and 30/40 mm margins (second reference).
+[Included] LuaLaTeX, APA-style biblatex and Biber (second reference).
+[Included] Main-text word-count log, excluding visible drafting prompts.
+[Included] Equations, subfigures, multirow/tabularx/booktabs/longtable support.
+[Included] Landscape pages and commented examples for figures/tables/citations.
+[Included] References, appendices, acknowledgements and unsigned declaration.
+[Included] Tested complete build script for TeXShop/MacTeX use.
+[Included] KOMA-Script scrbook from the corrected thesis template.
+[Included] Small serif headings, bold running heads and single-spaced front matter.
+[Included] Eight thesis-specific keywords.
+[Included] THM logo left and JLU logo right, matching Daniel's cover.
+[Adapted] Seminarwork terminology -> master's thesis; English manuscript.
+[Adapted] Declaration draft with no unsupported current statutory reference.
+[Not adopted as requirement] BWL XII's 300-words/page rule or example word limit.
+[Not adopted] Unrelated chair name, office address, sample author/contact data.
+[Not copied] Example science, economics text, figures, numerical tables or sources.
+[To confirm] Student number, actual submission date, current programme declaration,
+             final model architecture, checkpoint/training provenance.

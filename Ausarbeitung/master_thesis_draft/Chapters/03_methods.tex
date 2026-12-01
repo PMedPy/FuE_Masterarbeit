@@ -1,0 +1,82 @@
+% !TEX root = ../main.tex
+\chapter{Methods}
+\label{ch:03_methods}
+
+\section{Study Design and Implementation}
+\draftnote{Define the four-threshold by three-variant comparison and the primary performance metrics, then present the end-to-end workflow. Explain which factors are controlled and which change with the training data; record software and hardware.}
+
+\section{Data Sources and Dataset Construction}
+\draftnote{Document the provenance of the actual training inputs.}
+
+\subsection{Peptide Records, Target Annotations and Concentrations}
+\draftnote{Describe the source databases, selection criteria and conversion to micromolar concentrations. Verify database versions and access dates from the original preparation records.}
+
+\subsection{Sequence Cleaning and Negative-Set Construction}
+\draftnote{Describe alphabet and length restrictions, duplicate handling, computational negative selection and length matching.}
+
+\subsection{CD-HIT Thresholds and Dataset Variants}
+\draftnote{Document the 70, 80, 90 and 97 percent identity thresholds and variants 1--3. Define how the variants were created rather than assuming they are independent replicates.}
+
+\subsection{Training, Validation and Test Partitions}
+\draftnote{Describe the actual partitions associated with each checkpoint. Distinguish later reconstructed partitions from the files used during model training.}
+
+\section{Sequence and Condition Encoding}
+\draftnote{Specify the exact encoding used by the evaluated checkpoints.}
+
+\subsection{Amino-Acid Vocabulary, Padding and Sequence Length}
+\draftnote{Document the 20 amino acids, padding token, maximum length and decoding rules.}
+
+\subsection{Target-Group, Activity-Class and Source Encoding}
+\draftnote{Describe the 15-component condition vector used by the current evaluation pipeline and the mapping of numerical activity classes to reported labels.}
+
+\section{cWAE-GAN Framework, Training and Optimisation}
+\draftnote{Relate the registered cWAE-GAN framework to the final implementation and connect every evaluated checkpoint to its actual training configuration. Explain any difference between the registered model terminology and the implemented architecture.}
+
+\subsection{Model Components and Conditional Architecture}
+\draftnote{Document the actual encoder, decoder or generator, critic and conditioning components where present. Verify whether a reconstruction objective is implemented; do not infer a Wasserstein autoencoder solely from a folder or checkpoint name.}
+
+\subsection{Loss Functions and Training Procedure}
+\draftnote{Specify the Wasserstein objectives, gradient penalty, optimiser settings, training schedule and monitoring.}
+
+\subsection{Hyperparameter Search and Checkpoint Selection}
+\draftnote{Document the Optuna objective, search space and checkpoint-selection rule. Do not assign a checkpoint to a trial without a traceable training record.}
+
+\section{Sequence Generation and Comparison Cohorts}
+\draftnote{Define exactly which saved outputs enter each analysis.}
+
+\subsection{Sampling, Decoding and Validity Filters}
+\draftnote{Describe the 33 requested conditions, generation quotas, argmax decoding, stopping at padding and accepted length range.}
+
+\subsection{Checkpoint Versions and Random-Sequence Baselines}
+\draftnote{Identify the replacement 70/v1 checkpoint separately from the historical comparison cohort. Describe the composition-based random baseline and its sample size.}
+
+\section{Evaluation of Sequence and Property Distributions}
+\draftnote{Describe the comparisons before presenting their results.}
+
+\subsection{SeqME Metrics and Training-Sequence Overlap}
+\draftnote{Specify authenticity, novelty, diversity, uniqueness and Gaussian MMD, including the embedding model and reference set.}
+
+\subsection{Amino-Acid Composition, Motifs and Repetitive Patterns}
+\draftnote{Describe monomer, dimer and trimer profiles, Jensen--Shannon distances, repeated-residue patterns and composition-preserving comparisons.}
+
+\subsection{Physicochemical Features, UMAP and Coverage}
+\draftnote{Describe the descriptor sets, scaling, sampling, projection fits, nearest-neighbour mixing, property precision and common-reference coverage.}
+
+\section{AMP Screening and APEX Activity Evaluation}
+\draftnote{Keep classification, quantitative prediction and agreement with a requested class as separate evaluation tasks.}
+
+\subsection{Four-Classifier Consensus and Random Controls}
+\draftnote{Describe the three-of-four voting rule, input matching and comparison with random peptides.}
+
+\subsection{APEX Inference and Activity-Class Assignment}
+\draftnote{Describe deduplication and restoration of record identities, the 34 strain outputs and the cutoffs 0.6, 1.3 and 2.0 on the log10 micromolar scale.}
+
+\subsection{Matched Species and Training-Reference Comparisons}
+\draftnote{Describe the five matched species, the predefined median across APEX strains and the comparison of stored training references, predictions for those entries and generated predictions.}
+
+\subsection{Requested-Class Match Rates and Variant Rankings}
+\draftnote{Define the per-species class-match percentage, denominators, ties and all-zero groups. Distinguish class matching from predicted potency.}
+
+\section{Quality Assurance and Interpretation Rules}
+\draftnote{Document probability and unit checks, missing-data handling, sequence overlap, population dependence, sensitivity analyses and the limits of descriptive comparisons.}
+

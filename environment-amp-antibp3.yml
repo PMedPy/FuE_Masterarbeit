@@ -1,0 +1,51 @@
+# ============================================================
+# amp-antibp3 -- eigene Umgebung fuer das Fremdtool AntiBP3
+# ============================================================
+# Erstellen:   conda env create -f environment-amp-antibp3.yml
+# Pruefen:     conda run -n amp-antibp3 antibp3 -h
+#
+# Getrennt von fue-amp, weil AntiBP3 alte Pins erzwingt (s.u.).
+# Aufruf ausschliesslich per subprocess ueber `conda run -n amp-antibp3`,
+# nie per import -- derselbe Grund wie bei mmseqs2 und APEX.
+#
+# Die Pins sind nicht vorsichtshalber gesetzt, sondern gemessen:
+#
+#   * antibp3 1.3 deklariert nur argparse, numpy, pandas. scikit-learn
+#     FEHLT in den Abhaengigkeiten, obwohl die Modelle sklearn-Pickles
+#     sind -- frisch installiert stirbt das Tool mit
+#     ModuleNotFoundError: No module named 'sklearn'.
+#
+#   * scikit-learn ist auf 1.2.2 festgenagelt. Die mitgelieferten
+#     RandomForest-Pickles (modelRF_GP_aabNC.pkl, modelRF_GN_aabNC.pkl)
+#     stammen aus sklearn < 1.3. Ab 1.3 erwartet sklearn im Knoten-Array
+#     das Feld 'missing_go_to_left', das in den Pickles nicht existiert:
+#     ValueError: node array from the pickle has an incompatible dtype.
+#     Getestet und gescheitert: 1.6.1, 1.5.2, 1.3.2. Laeuft: 1.2.2.
+#
+#   * numpy < 2 und pandas < 3, weil sklearn 1.2.2 gegen die numpy-1.x-ABI
+#     gebaut ist. Mit numpy 1.26 und pandas 3.x bricht stattdessen pandas
+#     ("Please upgrade numpy to >= 2.0.2"). Beide Grenzen gehoeren zusammen.
+#
+#   * python 3.11, weil es fuer sklearn 1.2.2 keine Wheels fuer 3.12/3.13
+#     gibt. Deckt sich mit fue-amp.
+#
+#   * blast ist NICHT enthalten: Job 1 (Predict) laeuft ohne blastp.
+#     Nur Job 3 (BLAST Search) braucht es, und den nutzen wir nicht.
+#
+# Geprueft am 2026-11-30 auf Linux x86-64 mit antibp3 1.3.
+# Auf Apple Silicon und auf dem Cluster beim ersten Bauen gegenpruefen:
+#   conda run -n amp-antibp3 python -c "import sklearn; print(sklearn.__version__)"
+# ============================================================
+name: amp-antibp3
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.11
+  - numpy>=1.26,<2
+  - pandas>=2.2,<3
+  - scikit-learn=1.2.2
+  - pip
+  - pip:
+      - antibp3==1.3

@@ -1,0 +1,78 @@
+BASIS OF THE PROPOSED STRUCTURE
+Reviewed 2 November 2026. These are internal project sources, not a bibliography.
+
+REFERENCE STRUCTURE AND STYLE
+/Users/philipnewman/Desktop/Master_thesis_Daniel/main.tex
+/Users/philipnewman/Desktop/Master_thesis_Daniel/main.pdf
+/Users/philipnewman/Desktop/Master_thesis_Daniel/MastersThesis.cls
+The six-chapter sequence and typography were used; scientific text and results
+were not reused. Daniel's supervised MIC-regression/haemolysis chapters were
+replaced with sections for this user's generator and its evaluation.
+
+CURRENT PROJECT EVIDENCE
+/Users/philipnewman/Documents/ChatGPT/Matserthesis 2/single_model_pipeline/README.txt
+/Users/philipnewman/Documents/ChatGPT/Matserthesis 2/single_model_pipeline/workers/seqme_pipeline/generation_fasta_saving_new.py
+/Users/philipnewman/Documents/ChatGPT/Matserthesis 2/peptide_analysis_slides/RESULTS.txt
+/Users/philipnewman/Documents/ChatGPT/Matserthesis 2/peptide_analysis_slides/deck/slide_spec.json
+/Users/philipnewman/Documents/ChatGPT/Matserthesis 2/reproducibility_build/README_REPRODUCIBILITY.txt
+These establish generation, SeqME, descriptor/motif comparisons, four-classifier
+voting, random controls, UMAP, mixing, precision/coverage and checkpoint versions.
+
+ADDITIONAL PROJECT SOURCES
+/Users/philipnewman/Desktop/WORK/ConditionalWAE/src/ConditionalWAE/Model/conWGAN_nua_condition_fixed.py
+/Users/philipnewman/Desktop/WORK/ConditionalWAE/src/ConditionalWAE/Hyperparameteroptuna/Optuna.py
+/Users/philipnewman/Desktop/WORK/ConditionalWAE/data/Auswertung/reproducibility_evaluation/dataset_features_pipeline/cdhit_data/README.md
+The historical model files provide background for adversarial learning and
+Optuna, but have 12-component conditions. The current generation worker expects
+15. Do not describe an older script as the exact training configuration of the
+current checkpoint without verifying its provenance. Later split reconstruction
+does not prove those partitions were used in original training.
+
+CURRENT APEX EVIDENCE (supersedes the older note saying inference was pending)
+Base: /Users/philipnewman/Desktop/WORK/ConditionalWAE/data/Auswertung/reproducibility_evaluation/apex_pipeline/2026_oct_31_Results/
+Step_7_activity_classification/classification_rules.json
+Step_7_activity_classification/classification_report.json
+Step_9_generated_training_comparison/README_RESULTS.txt
+Step_14_activity_variant_rankings/README_RESULTS.txt
+Step_14_activity_variant_rankings/analysis_summary.json
+Completed APEX work belongs in Results. Strain-level predictions span 34 strains;
+the matched comparison uses five species and a predefined median of their strain
+outputs. Generation is conditioned on Gram group, not individual species.
+
+IMPORTANT COHORT DISTINCTIONS TO KEEP WHEN WRITING
+- Four CD-HIT thresholds (70/80/90/97) x three variants = twelve combinations.
+- The replacement 70/v1 checkpoint is fa99f317d241...; older comparison files
+  can use a different checkpoint. Every figure must identify its own cohort.
+- Conditions specify intended activity, not observed activity.
+- The APEX activity scale is log10(uM); do not substitute log10(ug/mL).
+- Original stored reference concentrations are already logarithmic.
+- The negative/unlabelled cohort is separate from the numerical less-active bin.
+- Predictions and computational selection do not provide experimental validation.
+- Species/variant populations overlap; do not treat them as independent replicates.
+
+TO CONFIRM BEFORE WRITING THE FULL METHODS
+Student number, actual submission date, final training-script identity,
+variant-construction details, original checkpoint-to-training-split mapping,
+Optuna trial provenance, source database versions and submission requirements.
+ANIA appears in the reproducibility package but no completed ANIA analysis was
+verified for this draft; no mandatory ANIA results section was invented.
+
+ADDED REFERENCES AND REGISTERED DETAILS
+Second template: /Users/philipnewman/Downloads/LaTeX_Template_Thesen-master/
+Reviewed master.tex, README.md, title, abstract, declaration, table/figure examples
+and word_count.lua. Its own department is BWL XII, not this degree programme.
+Registration photograph supplied in the chat identifies Philip Newman,
+Bioinformatik und Systembiologie, Prof. Dr. Franz Cemič, Fabian Tann,
+start 01.08.2026 and deadline 01.01.2027. It gives the registered English title:
+De Novo Design of Antimicrobial Peptides via cWAE-GANs: Evaluating the Influence
+of Training Data Homology on Generative Models' Performance Metrics
+The photo was used only as evidence; no signature was copied into the draft.
+
+LATEST CORRECTION: JLU THESIS TEMPLATE
+Active formal reference: /Users/philipnewman/Downloads/LaTeX_Template_Thesen-master/
+This supersedes the previously supplied seminar folder. Its master.tex, title,
+abstract, keywords, abbreviations, declaration and README were inspected.
+The active document class is now scrbook, matching the corrected reference.
+Both university logos are copied from Master_thesis_Daniel/Figures/ unchanged.
+The class-file notes above describe the earlier draft only; MastersThesis.cls
+is no longer included or loaded in the current deliverable.

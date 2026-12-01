@@ -1,0 +1,58 @@
+# ============================================================
+# amp-hemopi -- eigene Umgebung fuer HemoPI2 (Haemolyse, Familie Sicherheit)
+# ============================================================
+# Erstellen:   conda env create -f environment-amp-hemopi.yml
+# Pruefen:     siehe Rauchtest unten
+#
+# Getrennt von fue-amp wie AntiBP3: Aufruf nur per subprocess ueber
+# `conda run -n amp-hemopi`, nie per import.
+#
+# Wir nutzen ausschliesslich:
+#   hemopi2_classification -j 1 -m 1     (Predict, Random Forest)
+# Ausgabespalte "ML Score" -> p_hemo_hemopi. Schwelle des Tools: 0,46.
+#
+# Begruendung der Modellwahl (-m 1):
+#   Die Modelle -m 3 (ESM2-t6) und -m 4 (ESM+MERCI, der Default!) sitzen
+#   auf facebook/esm2_t6_8M_UR50D auf -- laut Model/config.json
+#   num_hidden_layers 6, hidden_size 320. Das ist genau der Checkpoint,
+#   in dem Aguirre Small diffundiert und ueber dessen lm_head Small
+#   dekodiert. Damit wuerde Small von einem Klassifikator bewertet, der
+#   auf seinem eigenen Encoder aufsitzt, und Big nicht -- dieselbe
+#   Asymmetrie, die Abschnitt 4.2 der Eval-Spec fuer die ESM-PPPL
+#   ausschliesst. -m 1 (Random Forest auf kompositionellen Deskriptoren)
+#   ist symmetrisch fuer beide Varianten.
+#
+# Zwei Ergaenzungen gegenueber den deklarierten Abhaengigkeiten:
+#
+#   * pytorch fehlt in den Requires von hemopi2, ist aber zwingend:
+#     `import torch` steht auf Modulebene, und Tokenizer plus
+#     ESM-Modell werden beim Import geladen (hemopi2_classification.py
+#     Zeile 86/87, ausserhalb jeder Funktion). Das gilt AUCH fuer -m 1 --
+#     es gibt keinen leichten Pfad ohne torch. CPU genuegt.
+#
+#   * perl absichtlich NICHT enthalten: es wird nur fuer MERCI gebraucht
+#     (os.system(f"perl {merci} ...")), also fuer -m 2 und -m 4.
+#
+# scikit-learn wird hier nicht gepinnt, weil hemopi2 selbst ==1.3.1
+# verlangt (Requires-Dist: scikit-learn (==1.3.1)). Anders als antibp3,
+# das scikit-learn gar nicht deklariert.
+#
+# Das Paket bringt seine Modelle mit (Model/, 223 MB) -- kein Download
+# zur Laufzeit, from_pretrained() zeigt auf ein lokales Verzeichnis.
+# Damit laeuft es auch auf dem Rechenknoten mit HF_HUB_OFFLINE=1.
+#
+# Geprueft am 2026-12-01: Abhaengigkeitsauflösung und Import von
+# pandas/sklearn/numpy auf Linux x86-64 mit hemopi2 1.3. Ein Lauftest
+# von hemopi2_classification war ohne torch nicht moeglich.
+# ============================================================
+name: amp-hemopi
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python=3.11
+  - pytorch        # CPU genuegt; nur wegen des Imports auf Modulebene
+  - pip
+  - pip:
+      - hemopi2==1.3

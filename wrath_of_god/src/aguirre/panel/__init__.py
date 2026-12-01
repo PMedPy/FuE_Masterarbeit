@@ -41,7 +41,7 @@ from aguirre.panel.external import (
     MacrelScorer,
     SubprocessScorer,
 )
-from aguirre.panel.precomputed import AniaScorer, CsvScorer
+#from aguirre.panel.precomputed import AniaScorer, CsvScorer
 from aguirre.panel.report import PanelReport, build_report
 from aguirre.panel.shuffle import ShuffleScorer
 from aguirre.panel.similarity import (
@@ -54,9 +54,9 @@ __all__ = [
     "AMPlifyScorer",
     "AgreementMatrix",
     "Aggregator",
-    "AniaScorer",
+    #"AniaScorer",
     "AntiBP3Scorer",
-    "CsvScorer",
+    #"CsvScorer",
     "DummyVoteScorer",
     "HemoPIScorer",
     "KnownAMPSimilarityScorer",
