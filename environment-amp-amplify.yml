@@ -1,0 +1,29 @@
+# Conda-Umgebung fuer AMPlify (Vote).
+#
+# Der Name MUSS zu AMPlifyScorer.env in src/aguirre/panel/external.py passen.
+#
+# ACHTUNG, alter Stack: AMPlify verlangt laut seiner README Python 3.6,
+# Keras 2.2.4, TensorFlow 1.12, numpy < 1.17 und h5py < 3. Python 3.6 ist
+# seit Ende 2021 am Ende seiner Lebenszeit, der Solver braucht dafuer lange
+# oder scheitert. Falls `conda env create` haengt: mamba benutzen
+# (`mamba env create -f ...`) -- das loest dieselbe Datei in Sekunden.
+#
+# Die Versionen stehen hier NICHT einzeln drin: das bioconda-Rezept von
+# amplify bringt seine Abhaengigkeiten selbst mit, und sie hier zusaetzlich
+# zu pinnen erzeugt nur Konflikte. Reicht das nicht, die Pins aus der README
+# einzeln nachtragen.
+#
+# Fuer zehn Sequenzen reicht CPU, keine GPU noetig.
+#
+#   conda env create -f environment-amp-amplify.yml
+#   conda run -n amp-amplify AMPlify --help
+
+name: amp-amplify
+
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  - python=3.6
+  - amplify

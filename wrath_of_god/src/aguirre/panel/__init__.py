@@ -2,7 +2,7 @@
 
 Ergaenzt evaluation.py um das, was dort fehlt: Fremdtool-Scorer ueber CLI,
 den Shuffle-Score, das zweite Identitaetsmass und die Vote-Aggregation.
-Spezifikation siehe Projektdoku claude/eval_panel_spec.md.
+Spezifikation siehe Projektdoku eval_panel_spec.md.
 
 Abhaengigkeit zeigt NUR in eine Richtung:
 
@@ -14,8 +14,8 @@ FuE-Pruefung). Fehlt dort etwas, wird es hierher kopiert -- nicht refactort.
 
 Module:
 
-    external      SubprocessScorer + Macrel, AMPlify, AntiBP3, HemoPI
-    precomputed   CsvScorer: Scores aus einer CSV statt aus einem CLI (ANIA)
+    external      SubprocessScorer + Macrel (zwei Varianten), AMPlify,
+                  AntiBP3, HemoPI
     shuffle       ShuffleScorer: Dekorator ueber einen PPL-Scorer
     similarity    TrainSimilarityScorer (max_ident_train) neben dem
                   KnownAMPSimilarityScorer aus evaluation (max_ident_bekannt)
@@ -38,10 +38,10 @@ from aguirre.panel.external import (
     AntiBP3Scorer,
     DummyVoteScorer,
     HemoPIScorer,
+    MacrelRohScorer,
     MacrelScorer,
     SubprocessScorer,
 )
-#from aguirre.panel.precomputed import AniaScorer, CsvScorer
 from aguirre.panel.report import PanelReport, build_report
 from aguirre.panel.shuffle import ShuffleScorer
 from aguirre.panel.similarity import (
@@ -54,12 +54,11 @@ __all__ = [
     "AMPlifyScorer",
     "AgreementMatrix",
     "Aggregator",
-    #"AniaScorer",
     "AntiBP3Scorer",
-    #"CsvScorer",
     "DummyVoteScorer",
     "HemoPIScorer",
     "KnownAMPSimilarityScorer",
+    "MacrelRohScorer",
     "MacrelScorer",
     "PanelReport",
     "ShuffleScorer",

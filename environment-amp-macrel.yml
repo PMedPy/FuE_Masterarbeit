@@ -1,0 +1,31 @@
+# Conda-Umgebung fuer Macrel (Vote + Haemolyse).
+#
+# Eigene Umgebung, weil fue-amp sauber bleiben soll: Macrel bringt seinen
+# eigenen Stack mit, der mit torch/fair-esm konfligiert. SubprocessScorer
+# ruft sie ueber `conda run -n amp-macrel ...`.
+#
+# Der Name MUSS zu MacrelScorer.env in src/aguirre/panel/external.py passen.
+#
+# Warum 1.6.1 und nicht die 1.4.0 vom Webserver:
+#   * Die Modelldateien von 1.4.0 sind mit modernem scikit-learn nicht mehr
+#     ladbar (die Pickles kennen das Feld missing_go_to_left nicht, das
+#     sklearn 1.3 eingefuehrt hat). In einer frischen Umgebung bricht 1.4.0
+#     deshalb beim Vorhersagen ab.
+#   * Das Ausgabeformat ist mit --keep-negatives identisch zu 1.4.0, also
+#     bleibt MacrelScorer.parse_output unveraendert gueltig.
+#   * Die ZAHLEN unterscheiden sich zwischen den Versionen (AMP_0: 0.545
+#     unter 1.4.0, 0.525 unter 1.6.1). Deshalb traegt der Cache-Fingerprint
+#     die Toolversion, und deshalb muss die Version hier festgenagelt sein.
+#
+#   conda env create -f environment-amp-macrel.yml
+#   conda run -n amp-macrel macrel --version      # -> "macrel 1.6.1"
+
+name: amp-macrel
+
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  - python=3.11
+  - macrel=1.6.1

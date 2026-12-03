@@ -38,8 +38,8 @@ from aguirre.evaluation import SequenceSet
 VOTE_SPALTEN = ("p_macrel", "p_amplify", "p_antibp3")
 
 # Zeichen fuer eine fehlende Stimme in vote_pattern. Absichtlich nicht "0":
-# "Tool sagt nein" und "Tool konnte nicht bewerten" sind verschiedene Befunde, 
-# und genau deshalb gibt es die die Coverage-Spalte in T1.
+# "Tool sagt nein" und "Tool konnte nicht bewerten" sind verschiedene Befunde,
+# und genau deshalb gibt es die Coverage-Spalte in T1.
 FEHLT = "."
 
 
@@ -54,16 +54,9 @@ def _vote_scores(
 ) -> pd.DataFrame:
     """Holt die Vote-Spalten und lehnt alles ab, was still falsch waere.
 
-    Drei Fehlerklassen, die in der fertigen Tabelle identisch aussehen und
-    deshalb hier und nicht spaeter auffallen muessen:
-
-        1. Spalte fehlt -> ein Vote ueber zwei statt drei Tools.
-           Sieht aus wieein gueltiger Vote, ist aber eine andere Groesse.
-        2. Spalte ist nicht numerisch -> ein Parserfehler im CsvScorer liefert Strings;
-           ">=" auf Strings vergleicht lexikografisch und schweigt.
-        3. Werte ausserhalb [0, 1] -> AMPlify liefert neben der Wahrscheinlichkeit
-           auch einen log-skalierten Score. Mit dem in der Spalte ist bei Schwelle 0,5 alles positiv,
-           und die Rate sieht hervorragend aus.
+    Geprueft werden drei Fehlerklassen, die in der fertigen Tabelle identisch
+    aussehen: fehlende Spalte, nicht-numerische Spalte, Werte ausserhalb
+    [0, 1]. Die Begruendung steht jeweils in der zugehoerigen Fehlermeldung.
 
     Args:
         s: Set mit den Score-Spalten.
@@ -142,7 +135,11 @@ class VoteRule(Aggregator):
 
     Attributes:
         spalten: Vote-Spalten, in fester Reihenfolge (bestimmt vote_pattern).
-        schwelle: Score ab dem eine Stimme als positiv zaehlt.
+        schwelle: Score, OBERHALB dessen eine Stimme positiv zaehlt --
+            strikt groesser, p == schwelle ist ein Nein (festgelegt
+            2026-11-30, vorher inklusiv). VoteRule, AgreementMatrix und
+            T2 in report.py muessen dieselbe Richtung benutzen, sonst
+            weichen die Einzelraten vom Konsens ab.
         min_votes: ab wie vielen Stimmen is_amp True ist. 2 von 3 = Mehrheit, 3 von 3 = Einstimmigkeit.
         nan_policy: was bei fehlenden Scores passiert.
             "incomplete" (Standard): n_votes bleibt NaN und vote_complete False.
@@ -159,13 +156,11 @@ class VoteRule(Aggregator):
                         Eine fehlende Stimme steht als ".", nicht als "0".
         vote_complete   bool: lagen alle Scores vor
 
-    Bewusste Entscheidung zu "incomplete": eine Zeile mit zwei positiven und
-    einem fehlenden Score hat min_votes=2 bereits erreicht, egal was das dritte Tool gesagt haette
-    Trotzdem ist n_votes dort NaN und is_amp False.
-    Grund: sonst stuende in derselben Spalte eine Mischung aus Dreier- und
-    Zweier-Votes, und die Rate waere nicht mehr die Rate einer Regel.
-    Wer die bestimmbaren Faelle mitnehmen will, nimmt sie ueber vote_pattern
-    aus der gespeicherten Tabelle -> dafuer ist das Muster da.
+    Zu "incomplete": auch eine Zeile, die min_votes schon mit den vorhandenen
+    Stimmen erreicht, bleibt NaN -- sonst stuende in derselben Spalte eine
+    Mischung aus Dreier- und Zweier-Votes, und die Rate waere nicht mehr die
+    Rate einer Regel. Solche Faelle holt man ueber vote_pattern aus der
+    gespeicherten Tabelle.
     """
 
     spalten: tuple[str, ...] = VOTE_SPALTEN
@@ -210,8 +205,8 @@ class VoteRule(Aggregator):
         """
         scores = _vote_scores(s, self.spalten, wer=type(self).__name__)
 
-        # NaN >= schwelle ist False -> fuer "as_negative" also schon richtig.
-        ja = scores.ge(self.schwelle)
+        # NaN > schwelle ist False -> fuer "as_negative" also schon richtig.
+        ja = scores.gt(self.schwelle)
         vorhanden = scores.notna()
         vote_complete = vorhanden.all(axis=1)
 
@@ -290,7 +285,7 @@ class AgreementMatrix:
     dass die Fehler der Tools dekorreliert sind (Condorcet -> bei unabhaengigen Fehlern und
     p > 0,5 wird die Mehrheit mit jedem Tool besser, bei perfekt korrelierten
     Fehlern bringt sie exakt null). AMP-Klassifikatoren teilen aber ihre Positivdaten
-    meist APD3-abgeleitet. Bei kappa ~ 0,9 ist unser Panel effektiv "nur" ein Klassifikator mit drei Namen.
+    meist APD3-abgeleitet. Bei kappa ~ 0,9 ist dieses Panel effektiv "nur" ein Klassifikator mit drei Namen.
     """
 
     spalten: tuple[str, ...] = VOTE_SPALTEN
@@ -311,7 +306,7 @@ class AgreementMatrix:
         """
         scores = _vote_scores(s, self.spalten, wer=type(self).__name__)
         vollstaendig = scores.notna().all(axis=1)
-        ja = scores.loc[vollstaendig.to_numpy()].ge(self.schwelle)
+        ja = scores.loc[vollstaendig.to_numpy()].gt(self.schwelle)
         n = int(vollstaendig.sum())
 
         namen = list(self.spalten)
