@@ -17,13 +17,13 @@ RUECKWEG: "sequence" ODER "id"
 Der Standard mappt die Toolausgabe ueber die Sequenz auf die Eingabe zurueck
 und bricht ab, sobald eine fremde Sequenz in der Ausgabe steht.
 Das ist die Trunkierungspruefung, und fuer AntiBP3 und HemoPI2 ist sie unverzichtbar:
-die kuerzen ueber 50 bzw. 40 Resten STILL.
+Die kuerzen ueber 50 bzw. 40 Resten STILL.
 
-Tools, die die Sequenz absichtlich VERAENDERT zurueckgeben, wuerden an dieser
-Pruefung fast jede Zeile verlieren -- dafuer gibt es join_ueber = "id", dann
-laeuft der Rueckweg ueber die FASTA-ID (Begruendung bei MacrelScorer, Befund 1).
-Die Trunkierungspruefung gilt deshalb nur fuer join_ueber == "sequence"; bei
-"id" tritt die Pruefung auf fremde IDs an ihre Stelle, die dasselbe leistet.
+Tools, die die Sequenz absichtlich VERAENDERT zurueckgeben,
+wuerden an dieser Pruefung fast jede Zeile verlieren . Dafuer gibt es join_ueber = "id",
+dann laeuft der Rueckweg ueber die FASTA-ID (Begruendung bei MacrelScorer, Befund 1).
+Die Trunkierungspruefung gilt deshalb nur fuer join_ueber == "sequence";
+bei "id" tritt die Pruefung auf fremde IDs an ihre Stelle, die dasselbe leistet.
 Die Zeilenposition bleibt in beiden Faellen tabu.
 
 ZWEI FEHLERFAELLE, DIE DAS DESIGN BESTIMMEN
