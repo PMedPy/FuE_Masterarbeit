@@ -1,0 +1,8 @@
+MAIN-TEXT WORD-COUNT ESTIMATE
+Scope: main chapters, including headings; drafting prompts excluded.
+Front matter, references and appendices are excluded.
+Minimum letters per word: 2
+Total number of words: 450
+Number of unique words: 226
+Informational normalised pages at 300 words/page: 1.50
+This heuristic estimate is not a confirmed programme word limit.

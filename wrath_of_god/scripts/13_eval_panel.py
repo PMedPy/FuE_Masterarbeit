@@ -1,6 +1,31 @@
 #!/usr/bin/env python
 
-"""Panel-Run (Branch A): Modellbewertung von Aguirre Small, Big und Torres.
+"""VERALTET (Stand 2026-12-02) — NICHT MEHR AUSFÜHREN.
+
+Stand vom 26.11., läuft so nicht mehr durch:
+
+- `AniaScorer` wird importiert, aber `panel/precomputed.py` existiert nicht
+  (Import in `panel/__init__.py` auskommentiert) → ImportError beim Start.
+- Setnamen passen nicht zu `report.py`: hier `real_amps_test`, dort
+  `DECKE = "test_amps"` → `build_report` bricht mit "Pflicht-Baselines
+  fehlen" ab. Renaming erst, wenn David `report.py` fertig hat.
+- Die Böden stehen hier als TODO auskommentiert. Sie liegen inzwischen
+  fertig unter `splits/`: `random_len` und `uniprot_lower`. Ein
+  `shuffled`-Set gibt es bewusst nicht — `BOEDEN` in `report.py` führt es
+  noch, das muss dort raus.
+- Rechnen und Auswerten stecken in einer Datei. Abschnitt 10 der Spec
+  verlangt, dass alle Tabellen und Plots aus einer gespeicherten
+  `scores.parquet` entstehen — die schreibt dieses Skript nicht.
+
+Nachfolger: zwei Skripte, Rechnen und Auswerten getrennt. Plan in der
+Projektdoku `claude/eval_lauf_final_checkliste.md`.
+
+Die Datei bleibt als Referenz liegen: die Scorer-Zusammenstellung in
+Abschnitt 2 und die Kommentare zu den Torres-Fallen gelten weiter.
+
+Ursprüngliche Beschreibung
+--------------------------
+Panel-Run (Branch A): Modellbewertung von Aguirre Small, Big und Torres.
 
 Bezugsgröße ist die ungefilterte Rohmenge — hier wird NICHTS gefiltert.
 Die Torres-Kaskade (MICFilter/SimilarityFilter/DiversityFilter) gehört in
@@ -166,7 +191,13 @@ panel_scorers = [
     AniaScorer(csv_path=ANIA_CSV),
     # Dekorator über ProGen2, nicht über ESM: der Quotient kürzt dort nur die
     # kompositionelle Modellvorliebe, nicht die ordnungsbezogene.
-    ShuffleScorer(inner=progen2, ppl_column="ppl_progen2", n_perm=50, seed=0),
+    ShuffleScorer(
+        inner=progen2,
+        ppl_column="ppl_progen2",
+        n_perm=cfg.shuffle_score_n_perm,
+        seed=cfg.shuffle_score_seed,
+        min_distinct=cfg.shuffle_score_min_distinct,
+    ),
 ]
 
 cfg.scorer_auswahl = tuple(basis) + tuple(sc.name for sc in panel_scorers)
