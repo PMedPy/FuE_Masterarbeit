@@ -190,3 +190,6 @@ external/
 
 # SLURM-Joblogs (Cluster). Entstehen beim Lauf, nicht im Repo.
 slurm_logs/
+
+# LaTeX-Build-Cache gehoert nicht ins Repo
+Ausarbeitung/master_thesis_draft/.build-cache/
