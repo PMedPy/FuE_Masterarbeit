@@ -1,0 +1,73 @@
+% !TEX root = ../main.tex
+\chapter{Results}
+\label{ch:04_results}
+
+\section{Dataset Composition and Quality}
+\draftnote{Present the data that support the model comparison.}
+
+\subsection{Dataset Sizes, Activity Classes and Target Coverage}
+\draftnote{Summarise all twelve datasets, unique sequences, activity labels, target groups and missing annotations.}
+
+\subsection{Redundancy, Sequence Overlap and Reference Coverage}
+\draftnote{Report the observed overlap, length balance and the coverage of training references for APEX comparisons.}
+
+\section{Training Outcomes and Generated Cohorts}
+\draftnote{Present verified training summaries and generation counts. Explicitly identify which analyses use the replacement 70/v1 checkpoint.}
+
+\section{Global Quality of Generated Sequences}
+\draftnote{Compare generation properties without assuming that any one score proves biological activity.}
+
+\subsection{Authenticity, Novelty, Diversity and Uniqueness}
+\draftnote{Present the SeqME results and exact training-sequence matches by threshold and variant.}
+
+\subsection{Embedding Distribution Similarity and Random Baselines}
+\draftnote{Present Gaussian MMD and the relevant random-control comparisons, with metric directions and reference populations stated.}
+
+\section{Physicochemical Similarity and Coverage}
+\draftnote{Present property-level agreement and differences.}
+
+\subsection{Feature Distributions and Standardised Differences}
+\draftnote{Compare charge, isoelectric point, hydrophobicity, hydrophobic moment and sequence length.}
+
+\subsection{UMAP Structure and Neighbourhood Mixing}
+\draftnote{Show the selected projections alongside controlled mixing in the original feature space.}
+
+\subsection{Property Precision and Common-Reference Coverage}
+\draftnote{Compare proximity to training neighbourhoods and coverage of their diversity, including calibration and sensitivity results.}
+
+\section{Amino-Acid Composition and Sequence Motifs}
+\draftnote{Present sequence-pattern comparisons.}
+
+\subsection{Monomer, Dimer and Trimer Profiles}
+\draftnote{Compare frequencies and distributional distances using consistent normalisation and reference sets.}
+
+\subsection{Repeated Residues and Motif Associations}
+\draftnote{Present repeated-pair excess, longer residue runs and motif associations with neighbourhood structure, including adjustment for composition and multiple testing.}
+
+\section{Consensus AMP Predictions}
+\draftnote{Present the four classifiers and their combined screening results.}
+
+\subsection{Predicted AMP Fractions Across Conditions and Variants}
+\draftnote{Report classifier agreement and three-of-four consensus fractions with explicit denominators.}
+
+\subsection{Comparison with Random Sequences}
+\draftnote{Present the same screening procedure on the random baseline and state how its sampling differs from generated cohorts.}
+
+\section{APEX Predictions and Requested Activity Classes}
+\draftnote{Present quantitative prediction results separately from binary AMP screening.}
+
+\subsection{Agreement with Stored Training References}
+\draftnote{Report paired training-reference agreement and recovery of activity classes, including weak recovery of extremely active references where supported by the final analysis.}
+
+\subsection{Generated and Training Prediction Distributions}
+\draftnote{Compare stored references, corresponding training predictions and generated predictions on the same log10 micromolar scale.}
+
+\subsection{Species-Specific Class Matching}
+\draftnote{Present separate results for Escherichia coli, Staphylococcus aureus, Pseudomonas aeruginosa, Acinetobacter baumannii and Listeria monocytogenes.}
+
+\subsection{CD-HIT and Variant Rankings for Each Requested Class}
+\draftnote{Present the 12-run comparisons within each species and class, retaining ties and clearly labelling all-zero groups.}
+
+\section{Training Data Homology and Generative Performance}
+\draftnote{Bring the analyses back to the registered research question: compare threshold-level patterns, variation among the three variants, and agreement or trade-offs across performance metrics. Distinguish observed differences from a causal homology effect or a universal best model.}
+

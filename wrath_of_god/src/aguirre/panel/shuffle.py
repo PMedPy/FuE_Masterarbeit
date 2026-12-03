@@ -116,11 +116,31 @@ class ShuffleScorer(Scorer):
     columns = [
         "R_shuffle",
         "logR_shuffle",
-        "z_shuffle",
         "p_shuffle",
         "sd_shuffle",
         "flag_lowcomplex",
     ]
+
+    # z_shuffle ist BEWUSST keine Spalte mehr, obwohl die Spec es nennt.
+    #
+    # Grund: Evaluator._score_missing verwirft jede Zeile, die irgendwo ein
+    # NaN hat, VOR dem Zurueckgeben -- nicht nur vor dem Cachen. z ist bei
+    # sd = 0 undefiniert (alle Permutationen gleich). Eine solche Zeile
+    # verlor dadurch auch ihre voelig gueltigen Werte R = 1, logR = 0,
+    # p = 1 und flag = True, und kam in Teil B als komplett leere Zeile an.
+    # Das widersprach direkt dem Versprechen weiter unten, flag_lowcomplex
+    # sei "nie NaN".
+    #
+    # Ohne z enthaelt eine Zeile nur noch dann ein NaN, wenn der innere
+    # Scorer die Sequenz wirklich nicht bewerten konnte -- und genau dann
+    # SOLL sie verworfen und beim naechsten Lauf erneut versucht werden.
+    # Die Unterscheidung "strukturell undefiniert" gegen "Fehlschlag" faellt
+    # damit mit der Regel des Evaluators zusammen statt gegen sie zu laufen.
+    #
+    # Verloren geht nichts: z ist eine reine Funktion zweier anderer
+    # Spalten und wird in Teil B abgeleitet,
+    #     z_shuffle = logR_shuffle / sd_shuffle,
+    # was bei sd = 0 von selbst NaN oder inf ergibt.
 
     def __init__(
         self,
@@ -150,26 +170,41 @@ class ShuffleScorer(Scorer):
     def score(self, sequences: Sequence[str]) -> pd.DataFrame:
         """Ablauf pro Sequenz:
 
-        1. L(s) = log(PPL) des Originals aus inner.score().
-        2. n_perm Permutationen ziehen (rng aus sha1(sequence) + seed, NICHT
+        1. Zahl unterscheidbarer Permutationen bestimmen. Ist sie 1, ist die
+           Sequenz entartet (Laenge 1, oder alle Reste gleich) -- siehe
+           Kurzschluss unten.
+        2. L(s) = log(PPL) des Originals aus inner.score().
+        3. n_perm Permutationen ziehen (rng aus sha1(sequence) + seed, NICHT
            aus dem Listenindex -- siehe Kommentar im Code).
-        3. inner.score() auf ALLE Permutationen aller Sequenzen in EINEM Aufruf
-           -- nicht pro Sequenz, sonst zahlst du den Modell-Overhead n_perm-mal.
-        4. dL = mean_k L(pi_k) - L(s). Ueber die Permutationen das LOG mitteln,
-           nicht die PPL: Mitteln auf der PPL-Skala und dann teilen ergibt
-           wegen Jensen einen systematisch groesseren Wert.
-        5. R = exp(dL), logR = dL, sd = std_k L(pi_k) mit ddof=1,
-           z = dL / sd,
+        4. inner.score() auf ALLE Permutationen aller Sequenzen in EINEM
+           Aufruf -- nicht pro Sequenz, sonst zahlst du den Modell-Overhead
+           n_perm-mal.
+        5. dL = mean_k L(pi_k) - L(s). Ueber die Permutationen das LOG
+           mitteln, nicht die PPL: Mitteln auf der PPL-Skala und dann teilen
+           ergibt wegen Jensen einen systematisch groesseren Wert.
+        6. R = exp(dL), logR = dL, sd = std_k L(pi_k) mit ddof=1,
            p = (1 + #{k: L(pi_k) <= L(s)}) / (n_perm + 1).
            Das +1 verhindert p = 0 -- mit K Permutationen ist 1/(K+1) die
            feinste behauptbare Aufloesung.
-        6. flag_lowcomplex, wenn n_distinct_permutations(s) < min_distinct.
-           Dort ist R bedeutungslos.
+        7. flag_lowcomplex, wenn die Zahl aus Schritt 1 unter min_distinct
+           liegt. Dort ist R bedeutungslos.
 
-        Hinweis zur Laufzeit: (n_perm + 1) Forward-Passes pro Sequenz. Bei
-        ProGen2 billig, aber 50 000 x 51 ist unnoetig -- fuer einen
-        Verteilungsvergleich reichen rund 2 000 Sequenzen pro Set. Die
-        Stichprobengroesse gehoert in das Run-Manifest.
+        KURZSCHLUSS fuer entartete Sequenzen. Hat eine Sequenz nur EINE
+        unterscheidbare Permutation, dann IST jede Permutation die
+        Originalsequenz. Damit ist jedes L(pi_k) gleich L(s), also
+
+            dL = 0,  R = exp(0) = 1,  sd = 0,  p = (1 + K) / (K + 1) = 1
+
+        analytisch und ohne jeden Modellaufruf. Diese Sequenzen werden
+        deshalb gar nicht erst an inner weitergegeben. Das aendert keine
+        Zahl -- es sind genau die Werte, die die Rechnung ohnehin liefert --
+        und spart K + 1 Forward-Passes je entarteter Sequenz. Bei den sehr
+        kurzen Peptiden in der Decke ist das der Unterschied zwischen
+        "kostet bei jedem Lauf" und "kostet nie".
+
+        Hinweis zur Laufzeit: (n_perm + 1) Forward-Passes pro nicht
+        entarteter Sequenz. Bei ProGen2 billig, aber 50 000 x 51 ist viel --
+        die Stichprobengroesse gehoert ins Run-Manifest.
 
         Parameters
         ----------
@@ -180,70 +215,87 @@ class ShuffleScorer(Scorer):
         -------
         pd.DataFrame
             len(sequences) Zeilen in Eingabereihenfolge, Spalten wie
-            self.columns. Nicht bewertbare Sequenzen ergeben eine NaN-Zeile.
+            self.columns. Eine Sequenz, die inner nicht bewerten konnte,
+            ergibt eine NaN-Zeile; flag_lowcomplex bleibt auch dort gueltig.
         """
         seqs = list(sequences)
         n = len(seqs)
         K = self.n_perm
 
-        # Permutationen ziehen. Seed aus sha1(sequence) + self.seed, bewusst
-        # NICHT aus dem Listenindex: der Evaluator dedupliziert und uebergibt
-        # Bloecke von flush_every Sequenzen, die Position einer Sequenz ist
-        # also nicht stabil. So ist die Permutationsmenge eine Funktion der
-        # Sequenz allein -- reihenfolgeunabhaengig und damit cachefest.
-        perms: list[str] = []                                   # n * K Strings
-        for seq in seqs:
+        # Einmal rechnen, zweimal benutzen: fuer das Flag und fuer den
+        # Kurzschluss. Ganzzahlig, weil N! bei N = 50 jenseits der
+        # double-Genauigkeit liegt.
+        n_distinct = [n_distinct_permutations(s) for s in seqs]
+        entartet = np.array([d == 1 for d in n_distinct])          # (n,) bool
+
+        # Permutationen nur fuer die nicht entarteten. Seed aus
+        # sha1(sequence) + self.seed, bewusst NICHT aus dem Listenindex: der
+        # Evaluator dedupliziert und uebergibt Bloecke von flush_every
+        # Sequenzen, die Position einer Sequenz ist also nicht stabil. So
+        # ist die Permutationsmenge eine Funktion der Sequenz allein --
+        # reihenfolgeunabhaengig und damit cachefest.
+        aktiv = [s for s, e in zip(seqs, entartet) if not e]        # m Strings
+        m = len(aktiv)
+        perms: list[str] = []                                       # m * K
+        for seq in aktiv:
             h = int(hashlib.sha1(seq.encode()).hexdigest()[:8], 16)
             rng = np.random.default_rng(h + self.seed)
-            reste = list(seq)                                   # N Zeichen
+            reste = list(seq)
             for _ in range(K):
                 perms.append("".join(rng.permutation(reste)))
 
-        # EIN Aufruf fuer Originale UND Permutationen. Layout der Eingabe:
-        # [orig_0 .. orig_{n-1}, perm_0_0 .. perm_0_{K-1}, perm_1_0, ...] --
-        # die Permutationen liegen sequenzweise hintereinander, deshalb
-        # rekonstruiert ein einzelnes reshape(n, K) die Zuordnung.
-        ppl = self.inner.score(seqs + perms)[self.ppl_column].to_numpy(float)
-        L = np.log(ppl)                                         # (n + n*K,)
-        L_orig = L[:n]                                          # (n,)
-        L_perm = L[n:].reshape(n, K)                            # (n, K)
+        # Vorbelegt mit den analytischen Werten der entarteten Sequenzen.
+        # Die aktiven Positionen werden unten ueberschrieben.
+        R = np.ones(n)
+        logR = np.zeros(n)
+        sd = np.zeros(n)
+        p = np.ones(n)
 
-        dL = L_perm.mean(axis=1) - L_orig                       # (n,)
-        sd = L_perm.std(axis=1, ddof=1)                         # (n,)
+        if m:
+            # EIN Aufruf fuer Originale UND Permutationen. Layout der
+            # Eingabe: [orig_0 .. orig_{m-1}, perm_0_0 .. perm_0_{K-1},
+            # perm_1_0, ...] -- die Permutationen liegen sequenzweise
+            # hintereinander, deshalb rekonstruiert ein einzelnes
+            # reshape(m, K) die Zuordnung.
+            ppl = self.inner.score(aktiv + perms)[self.ppl_column].to_numpy(float)
+            L = np.log(ppl)                                         # (m + m*K,)
+            L_orig = L[:m]                                          # (m,)
+            L_perm = L[m:].reshape(m, K)                            # (m, K)
 
-        # z nur dort, wo die Nullverteilung ueberhaupt streut. sd = 0 heisst,
-        # alle Permutationen hatten denselben Verlust -- dann ist der Abstand
-        # in Streuungseinheiten nicht definiert.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            z = np.where(sd > 0, dL / sd, np.nan)               # (n,)
+            dL = L_perm.mean(axis=1) - L_orig                       # (m,)
+            sd_aktiv = L_perm.std(axis=1, ddof=1)                   # (m,)
 
-        # "<=" ist bewusst konservativ: zieht ein Shuffle zufaellig das
-        # Original, zaehlt es als Treffer GEGEN uns, statt nachgezogen zu
-        # werden. Vergleich gegen die Spalte L_orig[:, None] -> (n, 1) wird
-        # gegen (n, K) gebroadcastet, Summe entlang der Permutationsachse.
-        p = (1 + (L_perm <= L_orig[:, None]).sum(axis=1)) / (K + 1)   # (n,)
+            # "<=" ist bewusst konservativ: zieht ein Shuffle zufaellig das
+            # Original, zaehlt es als Treffer GEGEN uns, statt nachgezogen
+            # zu werden. L_orig[:, None] -> (m, 1) wird gegen (m, K)
+            # gebroadcastet, Summe entlang der Permutationsachse.
+            p_aktiv = (1 + (L_perm <= L_orig[:, None]).sum(axis=1)) / (K + 1)
 
-        # Ohne diese Maske waere p bei nicht bewertbaren Sequenzen 1/(K+1):
-        # NaN <= NaN ist False, es wuerde also "keine Permutation war besser"
-        # gezaehlt und die Sequenz saehe maximal signifikant aus. R, logR, sd
-        # und z sind durch die NaN-Arithmetik schon NaN.
-        unbewertbar = np.isnan(L_orig) | np.isnan(L_perm).any(axis=1)  # (n,)
-        p = np.where(unbewertbar, np.nan, p)                    # (n,)
+            # Ohne diese Maske waere p bei nicht bewertbaren Sequenzen
+            # 1/(K+1): NaN <= NaN ist False, es wuerde also "keine
+            # Permutation war besser" gezaehlt und die Sequenz saehe maximal
+            # signifikant aus. R, logR und sd sind durch die NaN-Arithmetik
+            # schon NaN.
+            unbewertbar = np.isnan(L_orig) | np.isnan(L_perm).any(axis=1)
+            p_aktiv = np.where(unbewertbar, np.nan, p_aktiv)
 
-        # Reine Zeichenstatistik, braucht kein Modell -- deshalb auch fuer
-        # nicht bewertbare Sequenzen gueltig und nie NaN.
-        flag = np.array(
-            [n_distinct_permutations(s) < self.min_distinct for s in seqs]
-        )                                                       # (n,) bool
+            idx = np.flatnonzero(~entartet)                         # (m,)
+            logR[idx] = dL
+            R[idx] = np.exp(dL)
+            sd[idx] = sd_aktiv
+            p[idx] = p_aktiv
 
         werte = pd.DataFrame(
             {
-                "R_shuffle": np.exp(dL),
-                "logR_shuffle": dL,
-                "z_shuffle": z,
+                "R_shuffle": R,
+                "logR_shuffle": logR,
                 "p_shuffle": p,
                 "sd_shuffle": sd,
-                "flag_lowcomplex": flag,
+                # Reine Zeichenstatistik, braucht kein Modell -- deshalb
+                # auch fuer nicht bewertbare Sequenzen gueltig und nie NaN.
+                "flag_lowcomplex": np.array(
+                    [d < self.min_distinct for d in n_distinct]
+                ),
             }
         )
         # Der Evaluator prueft die Spaltenreihenfolge streng gegen columns.
