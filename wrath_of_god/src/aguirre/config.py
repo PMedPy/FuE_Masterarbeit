@@ -110,8 +110,8 @@ class Config:
     # dekodiert ueber den lm_head des 650M-ESM. Mit demselben Modell zu
     # bewerten hiesse, den eigenen Decoder zu messen. Beide Felder immer
     # zusammen aendern -- der Scorer prueft embed_dim.
-    esm_scorer_model_name: str = "esm2_t6_8M_UR50D" # "esm2_t6_8M_UR50D" oder "esm2_t33_650M_UR50D"
-    esm_scorer_embed_dim: int = 320 # 320 (8M) oder 1280 (650M)
+    esm_scorer_model_name: str = "esm2_t30_150M_UR50D" # "esm2_t6_8M_UR50D" oder "esm2_t33_650M_UR50D" oder "esm2_t30_150M_UR50D"
+    esm_scorer_embed_dim: int = 640 # 320 (8M) oder 1280 (650M) oder 640 (150M)
 
     # Referenz fuer max_ident_bekannt ("aehnelt irgendeinem bekannten AMP").
     # Default bleibt torres_train.fasta, damit aeltere Skripte unveraendert
@@ -146,24 +146,55 @@ class Config:
     # alle Abbildungen hinweg, auch wenn in einer Abbildung eine Gruppe fehlt
     # (z.B. die Referenz im Enrichment-Plot).
     #
-    # Okabe-Ito, die uebliche barrierefreie Palette fuer Fachpublikationen.
-    # Geprueft: alle Nachbarpaare bleiben bei Deuteranopie, Protanopie und
-    # Tritanopie unterscheidbar, und die Helligkeiten liegen weit genug
-    # auseinander fuer den Schwarzweissdruck. Beim Aendern beides mitpruefen.
+    # Tol muted (Paul Tol, https://sronpersonalpages.nl/~pault/colourschemes.pdf),
+    # acht der neun Farben. Fuer Farbfehlsichtigkeit ENTWORFEN, nicht
+    # nachtraeglich darauf geprueft -- Deuteranopie, Protanopie und
+    # Tritanopie stecken im Entwurf des Schemas.
+    #
+    # Weggelassen: Oliv (#999933). Es liegt in der Graustufe nur 0,025 von
+    # Teal entfernt und ist damit die redundanteste der neun.
+    #
+    # Schwarzweissdruck. Relative Luminanz der acht, in dieser Reihenfolge:
+    #     0,036  0,546  0,323  0,136  0,599  0,237  0,070  0,150
+    # Drei Paare liegen eng beieinander -- indigo/wein 0,034,
+    # gruen/purpur 0,014, cyan/sand 0,053. Bei den sieben Panel-Sets faellt
+    # keines davon zusammen, weil report.linienstil() zusaetzlich nach Rolle
+    # unterscheidet und die engen Paare ueber verschiedene Linienarten
+    # verteilt sind:
+    #     durchgezogen (Kandidaten)  0,036 / 0,546 / 0,323
+    #     gestrichelt  (Boeden)      0,599 / 0,237 / 0,070
+    #     gepunktet    (Decke)       0,136, allein
+    # Kleinster Abstand innerhalb einer Linienart: 0,167.
+    #
+    # ACHTUNG: das haengt an der REIHENFOLGE der Sets (Kandidaten zuerst,
+    # dann Decke, dann Boeden). Wird sie geaendert, die Luminanzen je
+    # Linienart neu pruefen, nicht nur die Farben.
     plot_farben: tuple[str, ...] = (
-        "#E71D36",   # 0
-        "#2EC4B6",   # 1
-        "#CBF3F0",   # 2
-        "#FFBF69",   # 3
-        "#FF9F1C",   # 4
-        "#CC79A7",   # 5
+        "#332288",   # 0  indigo
+        "#88CCEE",   # 1  cyan
+        "#44AA99",   # 2  teal
+        "#117733",   # 3  gruen
+        "#DDCC77",   # 4  sand
+        "#CC6677",   # 5  rose
+        "#882255",   # 6  wein
+        "#AA4499",   # 7  purpur -- Reserve, bei sieben Sets ungenutzt
     )
     # Sequenzielle Colormap fuer Heatmaps (Positionsprofile). Ein Farbton von
     # hell nach dunkel -- kein Regenbogen, sonst liest man Spruenge in die
     # Daten hinein, die nicht da sind. Alternativen: "cividis", "magma".
     plot_cmap: str = "viridis"
-    plot_dpi: int = 200                # Aufloesung gespeicherter PNGs
+    plot_dpi: int = 300                # Aufloesung gespeicherter PNGs
     plot_grid_alpha: float = 0.3       # Deckkraft der Hilfslinien
+
+    # ==== Shuffle-Score ====
+    # Gehoeren in die Config: to_yaml
+    # schreibt die Config neben die Ergebnisse, damit steht K in der
+    # Provenienz des Laufs. Sonst ist der einzige Nachweis der
+    # Fingerprint-String "shuffle-...-K50-s0", und den liest niemand, wenn in
+    # sechs Monaten die Frage kommt, mit welchem K die Zahlen entstanden sind.
+    shuffle_score_n_perm: int = 50
+    shuffle_score_seed: int = 0
+    shuffle_score_min_distinct: int = 12_500
 
     # ==== Serialisierung ====
 

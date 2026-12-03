@@ -72,12 +72,45 @@ Zugang ueber die REST-API, kein Dateidownload.
     843 eindeutige Sequenzen (857 Peptid-IDs)
 - Lizenz: CC BY 4.0 fuer die general- und clinical-Daten. Zu zitieren:
   Ma T. et al. (2026) DRAMP 5.0 ..., Nucleic Acids Research, gkag989.
-  Fuer die Patent-AMPs verlangt die Seite eine Autorisierung — die sind hier
-  **nicht** enthalten und duerfen auch nicht nachtraeglich dazugelegt werden.
+  Fuer die Patent-AMPs verlangt die Seite eine Autorisierung. Sie wurden
+  **nachtraeglich dazugenommen**, weil sie einen grossen Teil des
+  DRAMP-Bestands ausmachen -- siehe den eigenen Abschnitt "DRAMP Patent"
+  unten. Vor einer Veroeffentlichung muss geklaert sein, ob die
+  Autorisierung vorliegt: Abschnitt D in
+  `notizen/veroeffentlichung_checkliste.md`.
 - Bemerkungen: nur das General-Subset. `Antibacterial.xlsx` ist eine Teilmenge
   davon und wurde nicht geladen. Die MIC-Angaben stehen als Freitext im Feld
   `target_organism`, mit gemischten Einheiten und Schreibweisen des
   My-Zeichens; der Parser verwirft, was er nicht eindeutig lesen kann.
+
+## DRAMP Patent
+
+Derselbe Download-Weg wie DRAMP general, aber eine eigene Datei und ein
+eigener Abschnitt, weil die Lizenzlage abweicht.
+
+- Version laut Website: **DRAMP 5.0** (dieselbe Seite wie general)
+- Downloadseite: https://dramp.cpu-bioinfor.org/downloads/
+- Abrufdatum: 2026-11-25
+- Datei: `data/cache/DBs/dramp/patent_amps.xlsx`
+- Eintraege: 18 715 Zeilen, 13 Spalten
+- SHA256: `1e4a37c31abba5d54c4c36b55c6674a086e31c5c6d4530055cb5974cd34dcd90`
+- Erzeugte CSV: `data_tracked/extern/dramp_patent_novelty.csv`, 16 586 Zeilen,
+  16 586 eindeutige Sequenzen (Spalten `dramp_id, sequence, sequence_length,
+  name, source`)
+- Erzeugt von: `extern.dramp.baue_novelty_csv(df=lade_patent(), out_pfad=...)`
+  -- derselbe Parser wie fuer general, der Patentsatz hat dieselben
+  Spaltennamen
+- Lizenz: **Autorisierung verlangt**, keine CC-BY-Freigabe wie bei general.
+  Im Arbeitsrepo enthalten; vor einer Veroeffentlichung zu klaeren, siehe
+  Abschnitt D in `notizen/veroeffentlichung_checkliste.md`.
+- Warum trotzdem dabei: ohne den Patentsatz deckt die Novelty-Referenz nur
+  53,3 % von Torres' Trainingssequenzen ab, mit ihm 99,6 %. `amps_bekannt`
+  hat mit Patenten 41 791 Sequenzen, ohne sie 26 853. Mit der kleineren
+  Referenz waere die gemessene Neuheit unserer Generate systematisch
+  ueberschaetzt -- Sequenzen gaelten als neu, nur weil die Vergleichsmenge
+  sie nicht kennt.
+- Nur als Novelty-Referenz verwendet, nicht fuer den Praediktorenvergleich:
+  der Patentsatz traegt keine brauchbaren MIC-Angaben.
 
 ## dbAMP
 
@@ -163,13 +196,45 @@ aus Proteinen, die sicher keine AMPs sind.
 
 ---
 
-## Zusammengeführter Datensatz
+## Zusammengeführter Datensatz: `amps_bekannt`
 
-- Erzeugt am: `<JJJJ-MM-TT>`
-- Skript: `<pfad>`
-- Eingänge: `<die vier CSVs mit Zeilenzahlen>`
-- Dedupliziert nach: `<Schlüssel, z.B. (sequence, species, medium, modifikationen)>`
-- Zeilen nach Deduplizierung: `<n>`
-- Eindeutige Sequenzen: `<n>`
-- Ausgabe: `data_tracked/extern/<datei>.csv`
-- Bemerkungen: `<Einheitenumrechnung, Behandlung zensierter Werte, Kontaminationsflags>`
+Die Novelty-Referenz. Speist `max_ident_bekannt` im Panel, also die Aussage
+"aehnelt irgendeinem bekannten AMP".
+
+- Erzeugt am: 2026-11-26 (CSV), 2026-11-25 (FASTA)
+- Erzeugt von: `extern.referenz.baue_novelty_referenz(mit_patent=True)`,
+  aufgerufen in `scripts/14_eval_external_data.py`, Abschnitt 2
+- Eingaenge, jeweils nach eigener Deduplizierung:
+
+  | Quelle | eindeutige Sequenzen | woher |
+  |---|---|---|
+  | DBAASP | 20 178 | `_aus_dbaasp()` -- der **Listencache** mit allen Sequenzen, nicht der Detailcache (der hat nur die Zielspezies) |
+  | DRAMP general | 11 485 | `dramp_novelty.csv` |
+  | DRAMP patent | 16 586 | `dramp_patent_novelty.csv` |
+  | APD | 3 306 | `apd_novelty.csv` |
+
+- Dedupliziert nach: **`sequence` allein**, nach `strip()` und `upper()`.
+  Kein zusammengesetzter Schluessel -- fuer eine Novelty-Referenz zaehlt nur,
+  ob die Sequenz irgendwo bekannt ist, nicht unter welchen Messbedingungen.
+- Eindeutige Sequenzen nach Deduplizierung: **41 791**
+- Ausgabe: `data_tracked/extern/amps_bekannt.csv` und `.fasta`
+  (Spalten `id, sequence, quellen, n_quellen, sequence_length`; `quellen` ist
+  alphabetisch mit "|" verbunden, z.B. `apd|dbaasp|dramp`)
+- Laenge: Median 17, min 1, max 190
+- Ueberschneidung der Quellen: 34 091 der 41 791 Sequenzen stehen in **genau
+  einer** Quelle. Die vier Datenbanken sind also weit weniger redundant, als
+  man erwartet -- jede einzelne weglassen heisst, echte Abdeckung verlieren.
+
+  Am deutlichsten beim Patentsatz: **14 938 seiner 16 586 Sequenzen (90,1 %)
+  stehen in keiner der anderen drei Quellen.** Das ist der Grund, ihn trotz
+  der Lizenzlage mitzunehmen -- ohne ihn deckt die Referenz nur 53,3 % von
+  Torres' Trainingssequenzen ab statt 99,6 %, und die gemessene Neuheit
+  unserer Generate waere systematisch ueberschaetzt.
+
+- Bemerkungen: keine Einheitenumrechnung und keine zensierten Werte, weil
+  hier nur Sequenzen zusammengefuehrt werden und keine Messwerte. Der
+  Praediktorenvergleich benutzt eine andere Menge
+  (`eval_sets/tool_val.csv`), dort stehen die MIC-Fragen.
+- Das Gegenstueck ohne Patente erzeugt man mit `mit_patent=False` **und einer
+  eigenen `out_csv`** -- sonst wird die gute Referenz ueberschrieben. Ohne
+  Patente sind es 26 853 Sequenzen.

@@ -461,7 +461,20 @@ class ESMPseudoPerplexityScorer(Scorer):
     name = "esm2_pppl"
     columns = ["pppl_esm2"]
 
-    ERLAUBTE_MODELLE = ("esm2_t33_650M_UR50D", "esm2_t6_8M_UR50D")
+    # 150M nachgetragen 2026-12-02. Einzige Aenderung an dieser eingefrorenen
+    # Datei seit den Laeufen 1-12, und eine, die keine alte Zahl beruehrt:
+    # die Liste ist reine Eingangspruefung, und der fingerprint traegt den
+    # Modellnamen -- bestehende 8M- und 650M-Caches bleiben gueltig und
+    # unterscheidbar. Grund: Aguirre Small diffundiert in ESM2-8M, Big in
+    # ESM2-650M. Mit einem dieser beiden zu scoren hiesse, eine Variante von
+    # ihrem eigenen Encoder bewerten zu lassen und die andere nicht. 150M ist
+    # keiner von beiden, also symmetrisch. Siehe claude/eval_panel_spec.md,
+    # Abschnitt 4.2.
+    ERLAUBTE_MODELLE = (
+        "esm2_t33_650M_UR50D",
+        "esm2_t30_150M_UR50D",
+        "esm2_t6_8M_UR50D",
+    )
 
     @property
     def fingerprint(self) -> str:
