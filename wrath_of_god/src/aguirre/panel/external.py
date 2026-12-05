@@ -104,9 +104,13 @@ class SubprocessScorer(Scorer, ABC):
             ohne dass score() abbricht. Default 0.0, also keine. Siehe Begruendung in _chunk_scoren().
         container_image: gesetzt -> das Tool laeuft nicht in einem Conda-Env,
             sondern per `srun --container-image=...` in einem Pyxis-Container.
-            Fuer Werkzeuge, deren Abhaengigkeiten nicht mehr aufloesbar sind:
-            AMPlify braucht Python 3.6 und TensorFlow < 1.13, was conda auf
-            aktuellen Kanaelen nicht mehr hergibt. Das Image traegt die alte Umgebung in sich.
+            Gedacht fuer Werkzeuge, deren Abhaengigkeiten nicht mehr
+            aufloesbar sind -- AMPlify braucht Python 3.6 und
+            TensorFlow < 1.13. ZURZEIT NUTZT ES KEIN SCORER: auf dem
+            THM-Cluster scheitert srun innerhalb eines sbatch-Skripts, und
+            damit ist der Weg dort unbrauchbar (siehe AMPlifyScorer,
+            Job 6833). Bleibt fuer Rechner, auf denen srun laeuft und ein
+            Env nicht baut.
         container_ziel: Pfad, unter dem das Arbeitsverzeichnis im Container
             erscheint. Pfade, die ins Kommando gehen, muessen vorher durch
             _im_container() -- siehe dort.
@@ -696,6 +700,18 @@ class MacrelScorer(SubprocessScorer):
     binary = "macrel"
     join_ueber = "id"
     max_len = None              # siehe Befund 2 oben
+    # min_len 2 statt None, gemessen am 2026-12-04 in Job 6838_0:
+    # Macrel entfernt das N-terminale Methionin (Befund 1), und bei der
+    # Sequenz "M" bleibt davon der leere String uebrig. macrel_features.py
+    # greift danach mit `if seq[-1] == '*'` auf dessen letztes Zeichen zu:
+    #     IndexError: string index out of range
+    # Das toetet nicht die eine Sequenz, sondern den ganzen Tool-Aufruf und
+    # damit den Block -- der Lauf ueber 207 740 Sequenzen ist nach 10 000
+    # Zeilen gestorben, weil eine davon "M" hiess.
+    # Ein Einzelrest traegt fuer eine AMP-Vorhersage ohnehin nichts bei; das
+    # Gate sortiert ihn jetzt als NaN aus, bevor das Tool ihn zu sehen
+    # bekommt. 2 genuegt: aus "MA" wird "A", und das ist nicht leer.
+    min_len = 2
 
     # Spaltenkoepfe der Toolausgabe -> Spalten des Panels.
     # An einer Stelle, damit eine Umbenennung in einer neuen Macrel-Version eine Zeile kostet.
@@ -851,8 +867,34 @@ class AMPlifyScorer(SubprocessScorer):
 
     name = "amplify"
     columns = ["p_amplify"]
-    env = "amp-amplify"         # nur Rueckfall; normal laeuft der Container
-    container_image = "quay.io#biocontainers/amplify:2.0.1--py36hdfd78af_2"
+    env = "amp-amplify"
+    # Conda, NICHT der Container. Gemessen am 2026-12-04 in Job 6833
+    # (scripts/17_test_tools.py auf einem Rechenknoten, beide Wege im
+    # selben Lauf):
+    #
+    #   * Pyxis per `srun --container-image=...`: GESCHEITERT. Der Scorer
+    #     ruft srun INNERHALB eines sbatch-Skripts, und das scheitert auf
+    #     diesem Cluster grundsaetzlich -- siehe cluster_anleitung.md
+    #     Abschnitt 7 und 9. Ein srun vom Login-Knoten laeuft; der Eval-Lauf
+    #     steckt aber immer im sbatch-Fall. Der Container ist damit auf
+    #     diesem Cluster kein Weg, unabhaengig vom Image.
+    #   * Conda-Env amp-amplify: OK, 12 von 13 Sonden bewertet, Gate
+    #     eingehalten. environment-amp-amplify.yml loest wider Erwarten
+    #     auf: bioconda haelt noch py36-Builds vor (python 3.6.15,
+    #     tensorflow 1.10.0, keras 2.2.4, amplify 2.0.1).
+    #
+    # Beide Wege liefern dieselbe Werkzeugversion (2.0.1), die Zahlen sind
+    # also identisch. Nur der Cache-Fingerprint unterscheidet sich:
+    # "amplify-v2.0.1" statt "amplify-v2.0.1--py36hdfd78af_2". Beim Wechsel
+    # waren noch keine AMPlify-Scores gecacht, es ging also nichts verloren.
+    #
+    # Der Container bleibt als Rueckfall dokumentiert: baut das Env auf
+    # einem anderen Rechner nicht (py36 kann aus bioconda verschwinden),
+    # genuegt hier das Image -- dann aber nur dort, wo srun laeuft.
+    container_image = None
+    CONTAINER_RUECKFALL: ClassVar[str] = (
+        "quay.io#biocontainers/amplify:2.0.1--py36hdfd78af_2"
+    )
     binary = "AMPlify"
     version_flag = "--help"     # --version existiert nicht
     join_ueber = "id"
