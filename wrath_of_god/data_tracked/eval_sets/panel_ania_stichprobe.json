@@ -1,0 +1,14 @@
+{
+  "seed": 20261203,
+  "n_je_set": 5000,
+  "gepaart": "shuffled ueber original_id an test_amps gekoppelt",
+  "n": {
+    "test_amps": 5000,
+    "shuffled": 5000,
+    "aguirre_small": 5000,
+    "aguirre_big": 5000,
+    "torres": 5000,
+    "uniprot": 5000,
+    "random_len": 5000
+  }
+}

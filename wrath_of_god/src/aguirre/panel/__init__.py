@@ -16,6 +16,7 @@ Module:
 
     external      SubprocessScorer + Macrel (zwei Varianten), AMPlify,
                   AntiBP3, HemoPI
+    precomputed   CsvScorer, AniaScorer: fertige Zahlen aus einer CSV
     shuffle       ShuffleScorer: Dekorator ueber einen PPL-Scorer
     similarity    TrainSimilarityScorer (max_ident_train) neben dem
                   KnownAMPSimilarityScorer aus evaluation (max_ident_bekannt)
@@ -42,6 +43,7 @@ from aguirre.panel.external import (
     MacrelScorer,
     SubprocessScorer,
 )
+from aguirre.panel.precomputed import AniaScorer, CsvScorer
 from aguirre.panel.report import PanelReport, build_report
 from aguirre.panel.shuffle import ShuffleScorer
 from aguirre.panel.similarity import (
@@ -51,6 +53,8 @@ from aguirre.panel.similarity import (
 )
 
 __all__ = [
+    "CsvScorer",
+    "AniaScorer",
     "AMPlifyScorer",
     "AgreementMatrix",
     "Aggregator",

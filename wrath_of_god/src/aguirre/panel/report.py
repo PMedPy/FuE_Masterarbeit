@@ -1175,12 +1175,92 @@ def tabelle_t8_methionin(
 FIGSIZE = (5.5, 4.2)
 
 
-def _stil(ax, titel: str, x: str, y: str) -> None:
-    """Gemeinsamer Achsenstil, damit die Abbildungen zu den bisherigen passen."""
+def _stil(
+    ax,
+    titel: str,
+    x: str,
+    y: str,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+) -> None:
+    """Gemeinsamer Achsenstil, damit die Abbildungen zu den bisherigen passen.
+
+    Args:
+        ax: Achse.
+        titel, x, y: Titel und Achsenbeschriftungen.
+        xlim, ylim: Achsengrenzen als (unten, oben). Ein None darin laesst
+            die Seite automatisch -- (0, 0.05) begrenzt also nur oben, und
+            (None, 60) nur die rechte Seite. Gebraucht, weil mehrere
+            Abbildungen von einzelnen Ausreissern auseinandergezogen werden:
+            P1 reicht bis 190 Residuen, obwohl 95 % unter 50 liegen, und bei
+            der ECDF von mic_apex steckt alles Interessante unter y = 0,05.
+    """
     ax.set_title(titel)
     ax.set_xlabel(x)
     ax.set_ylabel(y)
     ax.grid(alpha=cfg.plot_grid_alpha)
+    if xlim is not None:
+        ax.set_xlim(*xlim)
+    if ylim is not None:
+        ax.set_ylim(*ylim)
+
+
+# markerscale vergroessert NUR die Legendensymbole, nicht die Daten.
+# Noetig ist das bei Streudiagrammen: P5 und P6 zeichnen mit s=4 bzw. s=6,
+# und so klein ist in der Legende keine Farbe mehr zu unterscheiden.
+# Linien- und Balkenabbildungen brauchen es NICHT -- P9 etwa hat ohnehin
+# grosse Marker, und ein gemeinsamer Default fuer beide Sorten macht die
+# einen unlesbar oder die anderen plump. Deshalb zwei Werte.
+LEGENDE_MARKERSCALE_STREU: float = 2.5
+LEGENDE_MARKERSCALE_LINIE: float = 1.0
+
+
+def _legende(ax, markerscale: float | None = None,
+             standard: float = LEGENDE_MARKERSCALE_LINIE, **kw):
+    """ax.legend() mit einheitlicher Schriftgroesse.
+
+    Args:
+        ax: Achse.
+        markerscale: vom Aufrufer gesetzt, schlaegt `standard`.
+        standard: Default dieser Abbildungsart.
+    """
+    kw.setdefault("fontsize", 8)
+    return ax.legend(
+        markerscale=standard if markerscale is None else markerscale, **kw
+    )
+
+
+def _farben(
+    sets: Mapping[str, SequenceSet],
+    farben: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Farbzuordnung: entweder vorgegeben oder aus der Position abgeleitet.
+
+    _gruppenfarben vergibt nach der POSITION im uebergebenen Dict. Wer eine
+    Teilauswahl plottet -- etwa nur Decke, Torres und Aguirre Big --, bekommt
+    deshalb andere Farben als in der Abbildung ueber alle sieben Sets.
+    Derselbe Satz haette dann in zwei Abbildungen derselben Arbeit zwei
+    Farben.
+
+    Mit `farben` laesst sich eine feste Zuordnung durchreichen, die einmal
+    aus der vollen Satzliste gebaut wurde:
+
+        FARBKARTE = dict(zip(alle_sets, cfg.plot_farben))
+        plot_p2_ecdf(teilauswahl, "mic_apex", farben=FARBKARTE)
+
+    Raises:
+        KeyError: wenn ein Set in `farben` fehlt. Lieber laut als mit einer
+            stillschweigend ergaenzten Ersatzfarbe.
+    """
+    if farben is None:
+        return _gruppenfarben(sets)
+    fehlend = [n for n in sets if n not in farben]
+    if fehlend:
+        raise KeyError(
+            f"Keine Farbe fuer {fehlend} in der uebergebenen Farbkarte. "
+            f"Vorhanden: {sorted(farben)}."
+        )
+    return {n: farben[n] for n in sets}
 
 
 def _hat_werte(sets: Mapping[str, SequenceSet], spalte: str) -> bool:
@@ -1192,6 +1272,11 @@ def plot_p1_laengen(
     sets: Mapping[str, SequenceSet],
     decke: str = DECKE,
     marken: Sequence[float] = (),
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure:
     """P1: Laengenverteilung aller Sets ueberlagert.
 
@@ -1207,7 +1292,7 @@ def plot_p1_laengen(
         marken: senkrechte Linien, z.B. Laengengates der Tools (10, 100).
     """
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
     for name, s in sets.items():
         laengen = s.data["length"].to_numpy()
         if not len(laengen):
@@ -1215,12 +1300,13 @@ def plot_p1_laengen(
         kanten = np.arange(laengen.min(), laengen.max() + 2) - 0.5
         anteile, _ = np.histogram(laengen, bins=kanten, density=False)
         ax.step(kanten[:-1] + 0.5, anteile / len(laengen), where="mid",
-                color=farben[name], linestyle=linienstil(name, decke),
+                color=farbkarte[name], linestyle=linienstil(name, decke),
                 linewidth=1.8, label=f"{name} (n={len(laengen)})")
     for marke in marken:
         ax.axvline(marke, color="0.4", linewidth=0.8, linestyle=(0, (1, 3)))
-    _stil(ax, "Laengenverteilung", "Laenge (Residuen)", "Anteil der Sequenzen")
-    ax.legend(fontsize=8)
+    _stil(ax, titel or "Laengenverteilung", "Laenge (Residuen)", "Anteil der Sequenzen",
+          xlim=xlim, ylim=ylim)
+    _legende(ax, markerscale=markerscale)
     fig.tight_layout()
     return fig
 
@@ -1255,6 +1341,11 @@ def plot_p2_ecdf(
     schwelle: float | None = None,
     log: bool | None = None,
     decke: str = DECKE,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure | None:
     """P2 -- ECDF einer Metrik, alle Sets, mit Schwelle als Vertikale.
 
@@ -1278,7 +1369,7 @@ def plot_p2_ecdf(
         log = metrik.startswith("mic_") or "_mic_" in metrik
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
     for name, s in sets.items():
         werte = _spalte(s, metrik).dropna().to_numpy()
         if log:
@@ -1287,15 +1378,15 @@ def plot_p2_ecdf(
             continue
         x = np.sort(werte)
         y = np.arange(1, len(x) + 1) / len(x)
-        ax.step(x, y, where="post", color=farben[name],
+        ax.step(x, y, where="post", color=farbkarte[name],
                 linestyle=linienstil(name, decke), linewidth=1.8,
                 label=f"{name} (n={len(x)})")
     if schwelle is not None:
         ax.axvline(schwelle, color="0.3", linewidth=1.0, linestyle=(0, (4, 2)))
     if log:
         ax.set_xscale("log")
-    _stil(ax, f"ECDF: {metrik}", metrik, "Anteil <= x")
-    ax.legend(fontsize=8)
+    _stil(ax, titel or f"ECDF: {metrik}", metrik, "Anteil <= x", xlim=xlim, ylim=ylim)
+    _legende(ax, markerscale=markerscale)
     fig.tight_layout()
     return fig
 
@@ -1304,6 +1395,10 @@ def plot_p3_vote_pattern(
     sets: Mapping[str, SequenceSet],
     regel: VoteRule | None = None,
     decke: str = DECKE,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure:
     """P3 -- gestapelter Balken der Stimmenzahl (0/1/2/3) pro Set.
 
@@ -1341,11 +1436,12 @@ def plot_p3_vote_pattern(
     if anteile[:, m + 1].any():
         ax.bar(namen, anteile[:, m + 1], bottom=unten, color="0.75",
                hatch="//", label="unvollstaendig")
-    _stil(ax, "Verteilung der Stimmenzahl", "", "Anteil der Sequenzen (%)")
+    _stil(ax, titel or "Verteilung der Stimmenzahl", "", "Anteil der Sequenzen (%)",
+          xlim=xlim, ylim=ylim)
     ax.tick_params(axis="x", rotation=45)
     for beschriftung in ax.get_xticklabels():
         beschriftung.set_ha("right")
-    ax.legend(fontsize=8, ncol=2)
+    _legende(ax, markerscale=markerscale, ncol=2)
     fig.tight_layout()
     return fig
 
@@ -1353,6 +1449,10 @@ def plot_p3_vote_pattern(
 def plot_p4_apex_vs_ania(
     sets: Mapping[str, SequenceSet],
     registry: Mapping[str, tuple[str, ...] | str] | None = None,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    titel: str | None = None,
 ) -> plt.Figure | None:
     """P4: Streudiagramm APEX gegen ANIA pro Set, log-log,
     mit Identitaetslinie und Spearman rho. Macht die APEX-Konservativitaet unmittelbar sichtbar.
@@ -1375,7 +1475,7 @@ def plot_p4_apex_vs_ania(
     fig, achsen = plt.subplots(zeilen_n, spalten_n,
                                figsize=(3.2 * spalten_n, 3.0 * zeilen_n),
                                squeeze=False)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
 
     for achse, name in zip(achsen.flat, namen):
         paar = pd.concat([_spalte(sets[name], apex), _spalte(sets[name], ania)],
@@ -1383,7 +1483,7 @@ def plot_p4_apex_vs_ania(
         paar = paar[(paar.iloc[:, 0] > 0) & (paar.iloc[:, 1] > 0)]
         if len(paar):
             achse.scatter(paar.iloc[:, 0], paar.iloc[:, 1], s=4, alpha=0.25,
-                          color=farben[name], edgecolors="none")
+                          color=farbkarte[name], edgecolors="none")
             grenzen = [min(paar.min()), max(paar.max())]
             achse.plot(grenzen, grenzen, color="0.3", linewidth=0.8,
                        linestyle=(0, (4, 2)))
@@ -1398,8 +1498,17 @@ def plot_p4_apex_vs_ania(
         achse.set_xlabel(apex, fontsize=8)
         achse.set_ylabel(ania, fontsize=8)
         achse.grid(alpha=cfg.plot_grid_alpha)
+        # Gleiche Grenzen auf allen Facetten, sonst vergleicht man Ausschnitte.
+        if xlim is not None:
+            achse.set_xlim(*xlim)
+        if ylim is not None:
+            achse.set_ylim(*ylim)
     for achse in achsen.flat[len(namen):]:
         achse.set_visible(False)
+    # Facettentitel nennen Satz, rho und n; `titel` setzt zusaetzlich eine
+    # Ueberschrift ueber das ganze Raster.
+    if titel:
+        fig.suptitle(titel)
     fig.tight_layout()
     return fig
 
@@ -1408,6 +1517,11 @@ def plot_p5_shuffle(
     sets: Mapping[str, SequenceSet],
     registry: Mapping[str, tuple[str, ...] | str] | None = None,
     decke: str = DECKE,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure | None:
     """P5: x = PPL original, y = mittlere PPL der Permutationen, ein Punkt pro Sequenz, Identitaetslinie.
 
@@ -1433,7 +1547,7 @@ def plot_p5_shuffle(
         return None
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
     grenzen: list[float] = []
     for name, s in sets.items():
         paar = pd.concat([_spalte(s, ppl_spalte), _spalte(s, logr_spalte)],
@@ -1443,7 +1557,7 @@ def plot_p5_shuffle(
             continue
         original = paar.iloc[:, 0].to_numpy()
         permutiert = original * np.exp(paar.iloc[:, 1].to_numpy())
-        ax.scatter(original, permutiert, s=4, alpha=0.25, color=farben[name],
+        ax.scatter(original, permutiert, s=4, alpha=0.25, color=farbkarte[name],
                    edgecolors="none", label=f"{name} (n={len(original)})")
         grenzen += [original.min(), original.max(),
                     permutiert.min(), permutiert.max()]
@@ -1452,9 +1566,11 @@ def plot_p5_shuffle(
         ax.plot(spanne, spanne, color="0.3", linewidth=0.8, linestyle=(0, (4, 2)))
         ax.set_xscale("log")
         ax.set_yscale("log")
-    _stil(ax, "Shuffle: Ordnung gegen Komposition",
-          f"{ppl_spalte} (original)", "PPL der Permutationen (geom. Mittel)")
-    legende = ax.legend(fontsize=8)
+    _stil(ax, titel or "Shuffle: Ordnung gegen Komposition",
+          f"{ppl_spalte} (original)", "PPL der Permutationen (geom. Mittel)",
+          xlim=xlim, ylim=ylim)
+    legende = _legende(ax, markerscale=markerscale,
+                       standard=LEGENDE_MARKERSCALE_STREU)
     for griff in legende.legend_handles:
         griff.set_alpha(1.0)
     fig.tight_layout()
@@ -1464,6 +1580,11 @@ def plot_p5_shuffle(
 def plot_p6_novelty_vs_aktivitaet(
     sets: Mapping[str, SequenceSet],
     registry: Mapping[str, tuple[str, ...] | str] | None = None,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure | None:
     """P6: x = ident_train, y = mic_apex.
 
@@ -1481,20 +1602,22 @@ def plot_p6_novelty_vs_aktivitaet(
         return None
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
     for name, s in sets.items():
         paar = pd.concat([_spalte(s, id_train), _spalte(s, apex)], axis=1).dropna()
         paar = paar[paar.iloc[:, 1] > 0]
         if not len(paar):
             continue
         ax.scatter(paar.iloc[:, 0], paar.iloc[:, 1], s=4, alpha=0.25,
-                   color=farben[name], edgecolors="none",
+                   color=farbkarte[name], edgecolors="none",
                    label=f"{name} (n={len(paar)})")
     ax.set_yscale("log")
     ax.axhline(MIC_SCHWELLE, color="0.3", linewidth=1.0, linestyle=(0, (4, 2)))
-    _stil(ax, "Memorisierung: Identitaet gegen Aktivitaet",
-          id_train, f"{apex} (µmol/L)")
-    legende = ax.legend(fontsize=8)
+    _stil(ax, titel or "Memorisierung: Identitaet gegen Aktivitaet",
+          id_train, f"{apex} (µmol/L)",
+          xlim=xlim, ylim=ylim)
+    legende = _legende(ax, markerscale=markerscale,
+                       standard=LEGENDE_MARKERSCALE_STREU)
     for griff in legende.legend_handles:
         griff.set_alpha(1.0)
     fig.tight_layout()
@@ -1504,6 +1627,7 @@ def plot_p6_novelty_vs_aktivitaet(
 def plot_p7_komposition(
     sets: Mapping[str, SequenceSet],
     decke: str = DECKE,
+    titel: str | None = None,
 ) -> plt.Figure | None:
     """P7: Heatmap Sets x 20 AS als z-Scores gegen die Decke.
 
@@ -1546,7 +1670,7 @@ def plot_p7_komposition(
                      vmin=-grenze, vmax=grenze)
     ax.set_xticks(range(matrix.shape[1]), matrix.columns)
     ax.set_yticks(range(matrix.shape[0]), matrix.index)
-    ax.set_title(f"Aminosaeure-Komposition als z-Score gegen {decke}")
+    ax.set_title(titel or f"Aminosaeure-Komposition als z-Score gegen {decke}")
     fig.colorbar(bild, ax=ax, label="z (Standardfehler)")
     fig.tight_layout()
     return fig
@@ -1586,6 +1710,11 @@ def plot_p9_konsens_abfall(
     sets: Mapping[str, SequenceSet],
     regel: VoteRule | None = None,
     decke: str = DECKE,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    markerscale: float | None = None,
+    titel: str | None = None,
 ) -> plt.Figure:
     """P9: % verbleibend gegen Konsensschwelle (1/3, 2/3, 3/3), eine Linie
     pro Set. Kompakte Variante von T2.
@@ -1598,7 +1727,7 @@ def plot_p9_konsens_abfall(
     stufen = np.arange(1, m + 1)
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    farben = _gruppenfarben(sets)
+    farbkarte = _farben(sets, farben)
     for name, s in sets.items():
         d = regel.apply(s).data
         n_bewertbar = int(d["vote_complete"].sum())
@@ -1606,13 +1735,174 @@ def plot_p9_konsens_abfall(
             continue
         anteile = [100.0 * float((d["n_votes"] >= stufe).sum()) / n_bewertbar
                    for stufe in stufen]
-        ax.plot(stufen, anteile, marker="o", color=farben[name],
+        ax.plot(stufen, anteile, marker="o", color=farbkarte[name],
                 linestyle=linienstil(name, decke), linewidth=1.8,
                 label=f"{name} (n={n_bewertbar})")
     ax.set_xticks(stufen, [f"{int(stufe)}/{m}" for stufe in stufen])
     ax.set_ylim(0, 100)
-    _stil(ax, "Konsens-Abfallkurve", "Konsensschwelle", "Anteil positiv (%)")
-    ax.legend(fontsize=8)
+    _stil(ax, titel or "Konsens-Abfallkurve", "Konsensschwelle", "Anteil positiv (%)",
+          xlim=xlim, ylim=ylim)
+    _legende(ax, markerscale=markerscale)
+    fig.tight_layout()
+    return fig
+
+
+def plot_violin(
+    sets: Mapping[str, SequenceSet],
+    metrik: str,
+    log: bool | None = None,
+    schwelle: float | None = None,
+    farben: Mapping[str, str] | None = None,
+    xlim: tuple[float | None, float | None] | None = None,
+    ylim: tuple[float | None, float | None] | None = None,
+    titel: str | None = None,
+) -> plt.Figure | None:
+    """Violinplot einer Metrik ueber alle Sets, ein Koerper je Satz.
+
+    Ergaenzung zur ECDF aus P2, kein Ersatz: die ECDF laesst Schwellen-
+    anteile exakt ablesen, der Violinplot zeigt die FORM der Verteilung --
+    Zweigipfligkeit etwa, die in einer ECDF nur als Knick erscheint.
+
+    Bei MIC-Spalten wird auf log10 der WERTE gerechnet und nicht die Achse
+    nachtraeglich logarithmiert. Der Unterschied ist nicht kosmetisch:
+    violinplot schaetzt die Dichte mit einer Bandbreite im uebergebenen
+    Raum. Eine danach auf log gestellte Achse zeigt eine Dichte, die in
+    linearem Raum geschaetzt wurde -- die Koerperform waere dann schlicht
+    falsch. Die Achse heisst deshalb ehrlich "log10(...)", wie in der
+    Praediktoren-Validierung auch.
+
+    Args:
+        sets: die Sets des Laufs, Reihenfolge bestimmt die Reihenfolge der
+            Koerper.
+        metrik: Spaltenname.
+        log: log10 der Werte. None -> automatisch fuer MIC-Spalten.
+        schwelle: waagerechte Linie, in derselben Einheit wie die Rohdaten
+            (also 64, nicht log10(64)) -- umgerechnet wird hier.
+        farben: feste Farbzuordnung, siehe _farben.
+        xlim, ylim: Achsengrenzen; ylim in der DARGESTELLTEN Einheit.
+        titel: ueberschreibt den Standardtitel.
+
+    Returns:
+        None, wenn kein Set Werte in dieser Spalte hat.
+    """
+    if not _hat_werte(sets, metrik):
+        return None
+    if log is None:
+        log = metrik.startswith("mic_") or "_mic_" in metrik
+
+    farbkarte = _farben(sets, farben)
+    namen, daten = [], []
+    for name, s in sets.items():
+        werte = _spalte(s, metrik).dropna().to_numpy(dtype=float)
+        if log:
+            werte = werte[werte > 0]
+            werte = np.log10(werte)
+        if len(werte):
+            namen.append(name)
+            daten.append(werte)
+    if not daten:
+        return None
+
+    fig, ax = plt.subplots(figsize=(1.1 * len(namen) + 2.4, 4.2))
+    teile = ax.violinplot(daten, showextrema=False, showmedians=False,
+                          widths=0.85)
+    for koerper, name in zip(teile["bodies"], namen):
+        koerper.set_facecolor(farbkarte[name])
+        koerper.set_edgecolor("0.25")
+        koerper.set_linewidth(0.6)
+        koerper.set_alpha(0.85)
+
+    # Median und Interquartilsabstand als schmaler Balken darueber: der
+    # Koerper zeigt die Form, diese drei Zahlen die Lage. Ein Violinplot
+    # ohne sie laedt dazu ein, die breiteste Stelle fuer den Median zu
+    # halten, und bei schiefen Verteilungen ist sie das nicht.
+    for i, werte in enumerate(daten, start=1):
+        q1, med, q3 = np.percentile(werte, [25, 50, 75])
+        ax.vlines(i, q1, q3, color="0.15", linewidth=4, zorder=3)
+        ax.plot(i, med, "o", color="white", markersize=4,
+                markeredgecolor="0.15", markeredgewidth=0.8, zorder=4)
+
+    if schwelle is not None:
+        ax.axhline(np.log10(schwelle) if log else schwelle,
+                   color="0.3", linewidth=1.0, linestyle=(0, (4, 2)))
+
+    ax.set_xticks(range(1, len(namen) + 1))
+    ax.set_xticklabels([f"{n}\nn={len(d):,}" for n, d in zip(namen, daten)],
+                       fontsize=8)
+    y_label = f"log10({metrik})" if log else metrik
+    _stil(ax, titel or f"Verteilung: {metrik}", "", y_label,
+          xlim=xlim, ylim=ylim)
+    fig.tight_layout()
+    return fig
+
+
+def plot_p1_heatmap(
+    sets: Mapping[str, SequenceSet],
+    max_length: int | None = None,
+    bin_breite: int = 2,
+    cmap: str = "magma_r",
+    titel: str | None = None,
+) -> plt.Figure | None:
+    """P1 als Heatmap: Sets als Zeilen, Laengenklassen als Spalten.
+
+    Die Linienfassung (plot_p1_laengen) legt sieben zackige Kurven
+    uebereinander, von denen die unterste kaum zu sehen ist, und wird von
+    einzelnen langen Sequenzen auf eine Achse bis 190 Residuen gezogen,
+    obwohl 95 % unter 50 liegen. Als Heatmap verdeckt nichts etwas anderes,
+    und der Schwanz laesst sich sauber abschneiden statt zu stauchen.
+
+    ZEILENWEISE normiert: jede Zeile summiert sich ueber ihre Laengen-
+    klassen auf 100 %. Ohne das verglichen man die SETGROESSEN -- torres
+    mit 50 000 wuerde test_amps mit 19 672 schlicht ueberstrahlen.
+
+    Args:
+        sets: die Sets des Laufs, Reihenfolge = Zeilenreihenfolge.
+        max_length: letzte dargestellte Laenge. None -> 99. Perzentil ueber
+            alle Sets, aufgerundet auf die naechste Klasse. Was darueber
+            liegt, kommt in eine Sammelspalte, statt weggelassen zu werden:
+            ein abgeschnittener Schwanz, den niemand sieht, ist eine
+            stillschweigende Behauptung ueber die Daten.
+        bin_breite: Breite einer Laengenklasse in Residuen.
+        cmap: sequentielle Colormap. Keine divergierende wie bei P7 -- hier
+            gibt es keinen Nullpunkt, von dem aus es in zwei Richtungen
+            ginge, sondern nur "wenig" bis "viel".
+        titel: ueberschreibt den Standardtitel.
+
+    Returns:
+        None, wenn kein Set Sequenzen hat.
+    """
+    laengen = {n: s.data["length"].to_numpy() for n, s in sets.items()
+               if len(s.data)}
+    if not laengen:
+        return None
+
+    if max_length is None:
+        alle = np.concatenate(list(laengen.values()))
+        max_length = int(np.ceil(np.percentile(alle, 99) / bin_breite) * bin_breite)
+
+    kanten = np.arange(0, max_length + bin_breite, bin_breite)
+    zeilen, namen = [], []
+    for name, werte in laengen.items():
+        anteile, _ = np.histogram(werte, bins=kanten)
+        ueberlauf = int((werte > max_length).sum())
+        zeile = np.append(anteile, ueberlauf).astype(float)
+        zeilen.append(100.0 * zeile / zeile.sum())
+        namen.append(name)
+
+    matrix = np.vstack(zeilen)
+    beschriftung = [f"{int(a)}" for a in kanten[:-1]] + [f">{max_length}"]
+
+    fig, ax = plt.subplots(figsize=(0.26 * matrix.shape[1] + 3.0,
+                                    0.42 * len(namen) + 1.8))
+    bild = ax.imshow(matrix, cmap=cmap, aspect="auto")
+    ax.set_yticks(range(len(namen)), namen)
+    schritt = max(1, len(beschriftung) // 20)
+    ax.set_xticks(range(0, len(beschriftung), schritt),
+                  beschriftung[::schritt], fontsize=8)
+    ax.set_xlabel(f"Laenge (Residuen, Klassen zu {bin_breite})")
+    ax.set_title(titel or "Laengenverteilung je Set (zeilenweise normiert)")
+    leiste = fig.colorbar(bild, ax=ax)
+    leiste.set_label("Anteil der Sequenzen (%)")
     fig.tight_layout()
     return fig
 
