@@ -1,4 +1,4 @@
-"""Abschnitt 0 -- Zentrale Konfiguration.
+"""Abschnitt 0: Zentrale Konfiguration.
 
 Eine einzige Dataclass, die ALLE Hyperparameter und Pfade haelt. Jede andere
 Klasse bekommt sie im Konstruktor uebergeben, statt sich Werte selbst zu

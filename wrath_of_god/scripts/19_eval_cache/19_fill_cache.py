@@ -62,6 +62,7 @@ from aguirre.panel import (
     AMPlifyScorer,
     AntiBP3Scorer,
     HemoPIScorer,
+    MacrelRohScorer,
     MacrelScorer,
     ShuffleScorer,
 )
@@ -82,7 +83,7 @@ SCORE_CACHE: Path = CACHE_DIR / "scores"
 
 # Welcher Scorer auf welche Hardware gehoert. Nur Dokumentation fuer den
 # Menschen, der die Jobs abschickt -- das Skript selbst zwingt nichts.
-CPU_WERKZEUGE: tuple[str, ...] = ("macrel", "amplify", "antibp3", "hemopi")
+CPU_WERKZEUGE: tuple[str, ...] = ("macrel", "macrel_roh", "amplify", "antibp3", "hemopi")
 GPU_WERKZEUGE: tuple[str, ...] = ("apex", "progen2", "esm2_pppl", "shuffle_esm2")
 OHNE_BESCHLEUNIGER: tuple[str, ...] = ("aa_entropy", "ident_bekannt")
 
@@ -95,6 +96,11 @@ def baue(name: str, cfg: Config) -> Scorer:
     """
     panel: dict[str, Callable[[], Scorer]] = {
         "macrel":  MacrelScorer,
+        # Lauf A ("wie erzeugt"): stellt jeder Sequenz ein M voran, damit
+        # Macrel nach dem Entfernen seines Initiator-Methionins exakt das
+        # Original bewertet -- dieselbe Eingabe wie AMPlify und AntiBP3.
+        # Eigene Spalten, eigener Fingerabdruck, eigener Cache.
+        "macrel_roh": MacrelRohScorer,
         "amplify": AMPlifyScorer,
         "antibp3": AntiBP3Scorer,
         "hemopi":  HemoPIScorer,

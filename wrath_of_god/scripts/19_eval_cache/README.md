@@ -10,6 +10,7 @@ damit Teil A später aus warmen Caches in Minuten statt in Tagen läuft.
 | `cache_gpu.slurm` | ein Job, **eine** GPU: APEX, ProGen2, ESM-PPPL, Entropie, ident_bekannt |
 | `cache_cpu_nachlauf.slurm` | Nachlauf für Macrel und AMPlify, mit 8 Kernen (siehe unten) |
 | `cache_shuffle.slurm` | Shuffle-Score über den Pool, eine GPU, ~14 h |
+| `cache_macrel_roh.slurm` | Lauf A: Macrel samt Initiator-Methionin, ~15 min |
 
 ## Warum das so geschnitten ist
 
