@@ -134,21 +134,35 @@ SPALTEN_SPEC: dict[str, tuple[str, ...] | str] = {
     "hemo":         ("hemopi_p", "macrel_hemo_p"),
 }
 
-# Registry fuer Lauf A ("wie erzeugt"): dort bewertet MacrelRohScorer die Sequenz samt ihrem Initiator-Methionin
-# und schreibt dafuer eigene Spalten. Lauf B ("bereinigt") benutzt SPALTEN unveraendert.
+# Registry der ABWEICHENDEN Macrel-Variante.
 #
-# Aus SPALTEN abgeleitet und nicht abgeschrieben, damit eine spaeter ergaenzte Spalte in beiden Laeufen auftaucht.
+# Es gibt nur EINEN Lauf. Er hat zwei Macrel-Spalten, und die beiden sind
+# nicht gleichberechtigt:
 #
-# Warum das noetig ist, und zwar fuer BEIDE Eintraege aus verschiedenen Gruenden:
-# Eine fehlende VOTE-Spalte lehnt VoteRule laut ab, da faellt eine vergessene Umstellung sofort auf.
-# Eine fehlende HEMO-Spalte liefert ueber _spalte() stillschweigend NaN,
-# absichtlich, weil ein Lauf ohne ANIA ein gueltiger Lauf ist.
-# In Lauf A waere die Haemolyse-Spalte von Macrel damit ohne Fehlermeldung leer
-# und T6 wuerde eine Rate ueber nichts berichten.
+#   SPALTEN      p_macrel      Macrel, wie es trainiert und publiziert ist:
+#                              das Werkzeug entfernt ein fuehrendes Methionin
+#                              selbst. DIE HAUPTZAHL, Grundlage von is_amp.
+#   SPALTEN_ROH  p_macrel_roh  Macrel auf der Sequenz wie erzeugt, samt M,
+#                              erreicht ueber das vorangestellte zweite M
+#                              (MacrelRohScorer). DIE ABWEICHUNG: Macrels
+#                              Merkmale sind auf gekuerzten Sequenzen
+#                              trainiert, ein fuehrendes M liegt also
+#                              ausserhalb der Trainingsverteilung.
 #
-# ACHTUNG beim Speichern: panel_stem() haengt nur an Setnamen und Datum.
-# Laufen A und B am selben Tag ueber gleich benannte Sets, ueberschreiben
-# sie einander. Das aufrufende Skript muss save(stem=...) unterscheiden.
+# Die Spalte wird gerechnet, um die Abweichung zu BEZIFFERN, nicht um sie zur
+# Grundlage zu machen: T8 stellt beide gegeneinander. Gemessen ist der
+# Unterschied klein (Median +0,028, p = 0,15 auf 24 Paaren; in den Sets des
+# Endlaufs 0,2 bis 0,3 Prozentpunkte bei kappa 0,98).
+#
+# Aus SPALTEN abgeleitet und nicht abgeschrieben, damit eine spaeter
+# ergaenzte Spalte in beiden Varianten auftaucht.
+#
+# Warum beide Eintraege getauscht werden, aus verschiedenen Gruenden:
+# Eine fehlende VOTE-Spalte lehnt VoteRule laut ab, da faellt eine vergessene
+# Umstellung sofort auf. Eine fehlende HEMO-Spalte liefert ueber _spalte()
+# stillschweigend NaN, absichtlich, weil ein Lauf ohne ANIA ein gueltiger
+# Lauf ist. Mit dieser Registry waere Macrels Haemolyse-Spalte damit ohne
+# Fehlermeldung leer, und T6 wuerde eine Rate ueber nichts berichten.
 SPALTEN_ROH: dict[str, tuple[str, ...] | str] = {
     **SPALTEN,
     "vote": ("p_macrel_roh", "p_amplify", "p_antibp3"),
@@ -280,7 +294,8 @@ GATES: dict[str, dict[str, int | None]] = {
                       "max_len": HemoPIScorer.max_len},
     "p_hemo_macrel": {"min_len": MacrelScorer.min_len,
                       "max_len": MacrelScorer.max_len},
-    # Lauf A, siehe SPALTEN_ROH. Gleiche Grenzen wie Macrel, aber die
+    # Abweichende Variante, siehe SPALTEN_ROH. Gleiche Grenzen wie Macrel,
+    # aber die
     # Schluessel muessen existieren, sonst fehlen T1 die Grund-Spalten.
     "p_macrel_roh": {"min_len": MacrelRohScorer.min_len,
                      "max_len": MacrelRohScorer.max_len},
@@ -996,12 +1011,34 @@ def tabelle_t8_methionin(
     hemo_schwelle: float = HEMO_SCHWELLE,
     decke: str = DECKE,
 ) -> pd.DataFrame | None:
-    """T8: Lauf A gegen Lauf B, gepaart auf derselben Sequenz.
+    """T8: die zwei Macrel-Varianten EINES Laufs, gepaart auf derselben Sequenz.
 
-    Lauf A bewertet die Sequenz wie erzeugt (MacrelRohScorer stellt ein M voran, das Macrel wieder entfernt),
-    Lauf B die von Macrel um ein fuehrendes Methionin gekuerzte. Die Laeufe unterscheiden sich nur in den Macrel-Spalten.
-    AMPlify und AntiBP3 liefern in beiden dieselben Zahlen.
-    Diese Tabelle beantwortet, ob der Unterschied die Aussage traegt.
+    Es gibt keine zwei Laeufe. Es gibt einen Lauf mit zwei Macrel-Spalten,
+    und die Suffixe _a und _b benennen die Varianten, nicht Laeufe:
+
+        _a   p_macrel_roh   die ABWEICHUNG: Macrel bewertet die Sequenz wie
+                            erzeugt, samt Initiator-Methionin. Erreicht
+                            ueber das vorangestellte zweite M, das Macrel
+                            wieder entfernt (MacrelRohScorer).
+        _b   p_macrel       die HAUPTZAHL: Macrel, wie es trainiert und
+                            publiziert ist -- das Werkzeug entfernt ein
+                            fuehrendes Methionin selbst. Grundlage von
+                            is_amp und aller uebrigen Tabellen.
+
+    Die Reihenfolge a-vor-b ist historisch; _b ist die primaere Variante.
+    Alle diff_-Spalten sind b minus a, also Hauptzahl minus Abweichung.
+
+    Warum ueberhaupt beide: Macrels Abschneiden bedeutet, dass es bei
+    M-Startern eine ANDERE Sequenz bewertet als AMPlify und AntiBP3 -- bei
+    den Kandidaten betrifft das 70 bis 87 % der Zeilen. Diese Tabelle
+    beziffert, was das ausmacht, damit es nicht geschaetzt werden muss. Sie
+    ersetzt die Hauptzahl nicht: ein fuehrendes M liegt ausserhalb von
+    Macrels Trainingsverteilung, die abweichende Spalte ist also die
+    schlechter gestuetzte. Material fuer die Diskussion, nicht fuer is_amp.
+
+    AMPlify und AntiBP3 liefern in beiden Varianten dieselben Zahlen -- sie
+    sehen dieselbe Eingabe. Was hier wandert, ist ausschliesslich Macrels
+    Stimme; eine Konsensstufe kippt nur, wenn Macrel kippt.
 
     Gepaart heisst: Nenner sind die Zeilen, in denen BEIDE Votes vollstaendig sind.
     Zwei Raten auf verschiedenen Teilmengen zu vergleichen waere ein Vergleich der Coverage, nicht der Regel.
@@ -1013,6 +1050,7 @@ def tabelle_t8_methionin(
     Erzeugte Spalten, je Set eine Zeile:
         n, n_paare              Setgroesse und gepaarte Zeilen
         rate_<k>von<m>_a/_b     Konsensrate je Stufe, Nenner n_paare
+                                (_a abweichende Variante, _b Hauptzahl)
         diff_<k>von<m>          b minus a, in Prozentpunkten
         wechsel_prozent         Anteil Zeilen mit verschiedenem is_amp
         n_nur_a, n_nur_b        Richtung des Wechsels
@@ -1026,23 +1064,27 @@ def tabelle_t8_methionin(
         anteil_<hemo>_a/_b      Haemolyse-Anteil, wenn die Registries sich auch dort unterscheiden
 
     n_wechsel_ohne_m prueft den Mechanismus:
-    eine Sequenz ohne fuehrendes M bekommt in beiden Laeufen dieselben Residuen vorgelegt
-    und kann sich nicht unterscheiden. Steht dort etwas anderes als 0, stimmt der Rueckweg nicht
-    (Join oder vorangestelltes M), und die Tabelle sagt dann nichts ueber Methionin.
+    eine Sequenz ohne fuehrendes M bekommt in beiden Varianten dieselben Residuen
+    vorgelegt und kann sich nicht unterscheiden -- in der einen entfernt Macrel das
+    vorangestellte M, in der anderen ist keines da. Steht dort etwas anderes als 0,
+    stimmt der Rueckweg nicht (Join oder vorangestelltes M), und die Tabelle sagt
+    dann nichts ueber Methionin.
 
     Args:
         sets: die Sets des Laufs.
-        registry_a: Registry von Lauf A, None -> SPALTEN_ROH.
-        registry_b: Registry von Lauf B, None -> SPALTEN.
+        registry_a: Registry der abweichenden Variante, None -> SPALTEN_ROH
+            (p_macrel_roh).
+        registry_b: Registry der Hauptzahl, None -> SPALTEN (p_macrel).
         regel: Vorlage fuer schwelle, min_votes und nan_policy; ihre Spalten werden ignoriert.
-            Beide Laeufe bekommen dieselben Werte, sonst messen die Spalten unten einen Schwellenunterschied.
+            Beide Varianten bekommen dieselben Werte, sonst messen die Spalten unten
+            einen Schwellenunterschied.
         hemo_schwelle: Schwelle fuer die Haemolyse-Anteile, strikt groesser.
         decke: Name des Deckensets, nur fuer die Rollenspalte.
 
     Returns:
         Eine Zeile je Set.
-        None, wenn die beiden Registries sich nirgends  unterscheiden oder die Spalten,
-        die nur Lauf A hat, in keinem Set Werte haben.
+        None, wenn die beiden Registries sich nirgends unterscheiden oder die
+        Spalten der abweichenden Variante in keinem Set Werte haben.
 
     Raises:
         ValueError: wenn die Registries verschieden viele Vote-Spalten haben
@@ -1055,7 +1097,8 @@ def tabelle_t8_methionin(
     vote_a, vote_b = tuple(reg_a["vote"]), tuple(reg_b["vote"])
     if len(vote_a) != len(vote_b):
         raise ValueError(
-            f"Lauf A hat {len(vote_a)} Vote-Spalten, Lauf B {len(vote_b)}. "
+            f"Variante a hat {len(vote_a)} Vote-Spalten, Variante b "
+            f"{len(vote_b)}. "
             f"Die Konsensstufen waeren damit verschiedene Groessen."
         )
     def _regel(spalten: tuple[str, ...]) -> VoteRule:
@@ -1066,14 +1109,14 @@ def tabelle_t8_methionin(
             nan_policy=vorlage.nan_policy,
         )
 
-    # Nur die Spalten, die sich zwischen den Laeufen ueberhaupt unterscheiden.
+    # Nur die Spalten, die sich zwischen den Varianten ueberhaupt unterscheiden.
     vote_paare = [(a, b) for a, b in zip(vote_a, vote_b) if a != b]
     roh_a, roh_b = reg_a["hemo"], reg_b["hemo"]
     hemo_a = [roh_a] if isinstance(roh_a, str) else list(roh_a)
     hemo_b = [roh_b] if isinstance(roh_b, str) else list(roh_b)
     hemo_paare = [(a, b) for a, b in zip(hemo_a, hemo_b) if a != b]
 
-    # Geprueft werden die Spalten, die NUR Lauf A hat. Die gemeinsamen
+    # Geprueft werden die Spalten der abweichenden Variante. Die gemeinsamen
     # (p_amplify, p_antibp3) haben immer Werte und sagen hier nichts.
     eigen_a = [a for a, _ in vote_paare] + [a for a, _ in hemo_paare]
     if not eigen_a or not any(_hat_werte(sets, spalte) for spalte in eigen_a):
@@ -1951,7 +1994,8 @@ def build_report(
 
     Returns:
         PanelReport mit T1-T7, P1-P7 (und P8, P9) sowie gefuelltem Manifest.
-        T8 kommt dazu, sobald die Spalten von Lauf A vorliegen.
+        T8 kommt dazu, sobald die Spalten der abweichenden Macrel-Variante
+        vorliegen (MacrelRohScorer mitgelaufen).
 
     Raises:
         ValueError: wenn eine Pflicht-Baseline fehlt.
@@ -1984,11 +2028,13 @@ def build_report(
     uebersprungen: dict[str, str] = {}
 
     # T8 vergleicht die beiden Macrel-Laeufe und haengt deshalb nicht an der
-    # Registry dieses Reports: sie ist in Lauf A und Lauf B dieselbe Tabelle.
+    # Die uebrigen Tabellen stehen auf der Hauptzahl; T8 ist die einzige,
+    # die beide Macrel-Varianten braucht.
     t8 = tabelle_t8_methionin(sets, regel=regel, decke=decke)
     if t8 is None:
         uebersprungen["T8_methionin"] = (
-            "keine Spalte von Lauf A mit Werten (MacrelRohScorer nicht gelaufen)"
+            "keine Spalte der abweichenden Macrel-Variante mit Werten "
+            "(MacrelRohScorer nicht gelaufen)"
         )
     else:
         tabellen["T8_methionin"] = t8

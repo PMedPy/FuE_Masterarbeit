@@ -2036,5 +2036,14 @@ def run_eval_train_gen(
 
 
 if __name__ == "__main__":
-    # TODO: argparse (Pfade, Scorer-Auswahl, max_mic) und run_eval_train_gen aufrufen.
-    raise NotImplementedError
+    # Kein eigener Einstiegspunkt, und zwar mit Absicht: die Konvention ist
+    # Bibliothek in src/, ausfuehrbares in scripts/. Pfade, Scorer-Auswahl
+    # und max_mic kommen von dort als Python, nicht als argparse -- die
+    # Auswahl landet so in der config.yaml eines Laufs und damit in seiner
+    # Beschreibung. Der Block faellt trotzdem nicht weg, sonst liefe
+    # `python evaluation.py` durch und endete mit 0, ein stiller Fehlerfolg.
+    raise SystemExit(
+        "evaluation.py ist eine Bibliothek ohne eigenen Einstiegspunkt. "
+        "Die Auswertungen laufen ueber scripts/10_eval_run1.py bis "
+        "scripts/13_eval_panel.py bzw. scripts/20_Eval_Final.ipynb."
+    )

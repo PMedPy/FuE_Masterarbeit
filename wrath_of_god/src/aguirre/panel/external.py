@@ -787,9 +787,20 @@ class MacrelScorer(SubprocessScorer):
 class MacrelRohScorer(MacrelScorer):
     """Macrel auf der UNVERAENDERTEN Sequenz, samt Initiator-Methionin.
 
-    Fuer Lauf A ("wie erzeugt"). Macrel entfernt sonst ein fuehrendes M und
-    bewertet damit eine andere Sequenz als AMPlify und AntiBP3.
-    Ein Konsens ueber drei verschiedene Eingaben ist kein Konsens.
+    Liefert die ABWEICHENDE Vergleichsspalte, nicht die Hauptzahl.
+
+    Die Hauptzahl ist MacrelScorer: Macrel, wie es trainiert und publiziert
+    ist, inklusive seines eigenen Methionin-Abschneidens. Diese Klasse hier
+    umgeht das, damit sich beziffern laesst, was das Abschneiden ausmacht --
+    Macrel bewertet sonst eine andere Sequenz als AMPlify und AntiBP3.
+
+    Die Zahl ist mit Vorbehalt zu lesen: Macrels Merkmale sind auf
+    gekuerzten Sequenzen trainiert, ein fuehrendes M liegt also ausserhalb
+    der Trainingsverteilung. Gemessen ist der Effekt klein und nicht
+    signifikant (Median +0,028, Vorzeichentest p = 0,15 auf 24 Paaren,
+    sieben davon mit umgekehrtem Vorzeichen; keine Klippe). Deshalb taugt
+    die Spalte als Vergleich -- und nicht als Ersatz. T8 in report.py
+    stellt beide gegeneinander.
 
     WIE: jeder Sequenz wird EIN M vorangestellt. Macrel entfernt genau eines,
     bewertet also exakt das Original, gleichgueltig, ob es mit M beginnt:
@@ -797,7 +808,7 @@ class MacrelRohScorer(MacrelScorer):
         geschickt M + KWLKIALR...   ->  bewertet KWLKIALR...
         geschickt M + MKWLKIALR...  ->  bewertet MKWLKIALR...
 
-    Eigene Spalten und eigener name, damit beide Laeufe nebeneinander in
+    Eigene Spalten und eigener name, damit beide Varianten nebeneinander in
     einer Tabelle stehen koennen und der Score-Cache sie nicht verwechselt.
     """
 

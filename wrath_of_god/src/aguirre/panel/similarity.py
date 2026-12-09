@@ -29,7 +29,6 @@ from pathlib import Path
 import pandas as pd
 
 from aguirre.config import Config
-from aguirre.data import read_fasta, write_fasta
 from aguirre.evaluation import KnownAMPSimilarityScorer
 
 
@@ -66,18 +65,6 @@ class TrainSimilarityScorer(KnownAMPSimilarityScorer):
             coverage=cfg_in.similarity_coverage,
             evalue=cfg_in.similarity_evalue,
         )
-
-
-def baue_similarity_scorer(
-    namen: tuple[str, ...], cfg_in: Config
-) -> list[KnownAMPSimilarityScorer]:
-    """Wie baue_scorer in evaluation.py, nur fuer die beiden Identitaetsmasse.
-
-    Erlaubt: "ident_train", "ident_bekannt". Lambdas als Bauplaene, damit
-    nichts instanziiert wird, was nicht angefordert war -- der Konstruktor
-    prueft die Referenzdatei und wirft sonst FileNotFoundError.
-    """
-    raise NotImplementedError
 
 
 def schreibe_split_fasta(

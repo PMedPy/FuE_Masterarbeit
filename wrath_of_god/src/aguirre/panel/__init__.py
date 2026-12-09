@@ -48,7 +48,6 @@ from aguirre.panel.report import PanelReport, build_report
 from aguirre.panel.shuffle import ShuffleScorer
 from aguirre.panel.similarity import (
     TrainSimilarityScorer,
-    baue_similarity_scorer,
     schreibe_split_fasta,
 )
 
@@ -69,7 +68,6 @@ __all__ = [
     "SubprocessScorer",
     "TrainSimilarityScorer",
     "VoteRule",
-    "baue_similarity_scorer",
     "build_report",
     "schreibe_split_fasta",
 ]
