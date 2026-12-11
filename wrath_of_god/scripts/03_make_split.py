@@ -4,11 +4,6 @@ Dritter Schritt. Baut aus der Paarliste einen Graphen: Knoten sind Sequenzen,
 eine Kante verbindet zwei Sequenzen, deren Identitaet ueber dem oberen
 Threshold liegt. Die Zusammenhangskomponenten dieses Graphen sind die Cluster.
 
-Wozu ueberhaupt clustern: Aufgeteilt wird nach CLUSTERN, nicht nach einzelnen
-Sequenzen. Sonst landen zwei fast identische Peptide in Train und Test, und die
-Testmetrik misst Memorierung statt Generalisierung. Ein Cluster laesst sich
-nicht aufteilen, ohne genau diese Leckage zu erzeugen.
-
 IN  : data/all19K_hits.m8            (alternativ data/pairs_slim.parquet aus 02)
       data/all19K_unclustered.faa    (fuer die VOLLSTAENDIGE ID-Liste: Sequenzen
                                       ohne jeden Treffer stehen in keiner
@@ -22,7 +17,7 @@ Parameter: upper_seq2_threshold = 0.75  (Kantenschwelle im Graphen)
 
 Der Dateiname wird aus upper_seq2_threshold abgeleitet, damit ein anderer
 Threshold nicht die bestehende getrackte Tabelle ueberschreibt.
-Laufzeit: wenige Minuten, dominiert vom Einlesen der 1-GB-m8.
+
 """
 
 # %% ==0 Importe==

@@ -3,11 +3,6 @@
 Fuenfter Schritt. Schickt jede Sequenz einmal durch ESM-2 und legt die
 Embeddings als Tensor-Datei ab, damit das Training sie nur noch lesen muss.
 
-Warum vorberechnen: ESM ist eingefroren (eval, requires_grad_(False)). Die
-Embeddings sind damit eine deterministische Funktion der Sequenz und aendern
-sich waehrend des gesamten Trainings nie. Sie in jeder Epoche neu zu rechnen
-hiesse, dieselbe Zahl hundertmal auszurechnen -- bei 650M knapp zehn Minuten
-pro Epoche fuer nichts.
 
 Der Cache enthaelt ROHE Embeddings, nicht standardisierte. Nur so bleibt der
 Schalter standardize=True/False im Data_coordinator moeglich, und mu/sigma
@@ -36,10 +31,7 @@ Zwei Entwurfsentscheidungen, die im Code leicht zu uebersehen sind:
 
 2. Der Zieltensor wird mit torch.empty vorbelegt und batchweise befuellt,
    statt eine Liste zu sammeln und am Ende zu stacken. torch.stack haette
-   waehrend des Stapelns beide Kopien gleichzeitig im Speicher -- bei 650M
-   7,4 statt 3,7 GB, was auf 16 GB geteiltem Speicher nicht mehr passt.
-   Der assert pos == N prueft, dass jede Zeile befuellt wurde: torch.empty
-   initialisiert nicht, eine uebersprungene Zeile enthielte Speichermuell.
+   waehrend des Stapelns beide Kopien gleichzeitig im Speicher.
 
 Parameter (aus Config): esm_model_name, embed_dim, pep_max_len
 Batchgroesse B: beeinflusst nur Tempo und Speicher, nicht das Ergebnis.
@@ -51,9 +43,6 @@ Gemessen auf einem M2 Air (16 GB, MPS) mit B = 16:
 Erwartete Groessen: train 15507, val 1939, test 1938 (Summe 19384 = FASTA).
 Stimmen alle drei, ist die ID-Zuordnung ueber alle Splits intakt.
 
-Der Cache liegt unter data/ und ist damit gitignored -- jede Maschine baut ihn
-sich selbst. Fuer einen Trainingslauf auf einem Cluster gehoert er dorthin,
-nicht uebers Netz geschoben.
 """
 
 # %% ==0 Importe==

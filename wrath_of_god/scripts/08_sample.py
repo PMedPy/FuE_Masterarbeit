@@ -13,21 +13,6 @@ Aufruf:
     python scripts/08_sample.py --run runs/train_cluster650_2026-11-04_1615 -n 50000
     python scripts/08_sample.py --run runs/... -n 1024 --batch-size 256 --chunk 256
 
-Warum in Bloecken statt in einem Rutsch
----------------------------------------
-Sampler.sample() macht alles auf einmal und haelt dabei (N, L, D) float32 im
-RAM. Bei N = 50000, L = 50, D = 1280 sind das 12,8 GB, nur um sie danach zu
-dekodieren. Dieses Skript ruft deshalb sample_embeddings() und
-decode_embeddings() blockweise auf und haengt jeden Block sofort an die
-Ausgabedateien an. Drei Vorteile:
-
-1. Der Speicher bleibt bei --chunk 1000 unter 300 MB statt 12,8 GB.
-2. Ein Abbruch (Zeitlimit, Knotenfehler) kostet nur den letzten Block --
-   alles davor steht schon in der Datei. Es gibt kein --resume im Projekt.
-3. Jeder Block schreibt eine Fortschrittszeile mit gemessener Rate und
-   Restzeit. Bei einem Lauf ueber Stunden ist das der einzige Weg zu wissen,
-   ob er in die --time-Grenze laeuft.
-
 Reproduzierbarkeit
 ------------------
 Die Laengen werden EINMAL mit --seed gezogen und dann blockweise
