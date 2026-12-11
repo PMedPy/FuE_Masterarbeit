@@ -1,14 +1,11 @@
 """apd.py -- APD-Sequenzen als Novelty-Referenz.
-
-APD traegt zum mic_predictor_testset nichts bei: die Downloads sind reine
-Sequenzlisten ohne quantitative MIC-Werte je Zielspezies. Der Beitrag ist die
-Novelty-Referenz fuer max_ident_bekannt -- kuratierte NATUERLICHE AMPs, und
-davon hat APD den besten Bestand.
+Datensatz von APD sind reine, kuratierte, natürliche Sequenzen, keine MIC-Werte.
+Verwendung als Novelty-Referenz fuer max_ident_bekannt
 
 Die Downloads-Seite (https://aps.unmc.edu/downloads) bietet sieben FASTA-
 Dateien, die geschachtelt sind:
 
-    naturalAMPs_APD2024a.fasta    3306   <- Obermenge, nur diese wird gebraucht
+    naturalAMPs_APD2024a.fasta    3306   <- Obermenge
       animalAMPs_APD2024a.fasta   2580
         amphibianAMPs_APD2024     1110
         insectAMPs_APD2024         397
@@ -17,21 +14,11 @@ Dateien, die geschachtelt sind:
       bacteriaAMPs_APD2024         410
 
 Animal + Plant + Bacteria ergeben 3258 von 3306; der Rest sind Herkuenfte ohne
-eigene Datei. Synthetische und vorhergesagte AMPs (2290 bzw. 373 in APD6) gibt
-es nicht als Datei, nur ueber Suche mit FASTA-Export -- weggelassen, weil
-DBAASP und DRAMP synthetische Peptide breit abdecken.
+eigene Datei.
 
-Das Modul heisst apd, nicht apd6: die Version ist eine Eigenschaft des
-Downloads, nicht des Parsers. dbaasp.py und dramp.py sind ebenso versionierte
-Datenbanken und tragen die Nummer auch nicht im Namen. Die genaue Version
-gehoert nach data_tracked/extern/QUELLEN.md -- Stand hier ist APD6
+-- Stand hier ist APD6
 (01.01.2026, 6309 Peptide).
 
-Nutzungsbedingung: APD raeumt keine Lizenz ein, im Seitenfuss steht
-"All Rights Reserved", und um Zitation der APD6-Publikation wird gebeten
-(Wang et al. 2026, NAR 54, D363-D374). Fuer ein oeffentliches Repo heisst das:
-Datei und abgeleitete CSV bleiben draussen. Siehe Abschnitt D in
-notizen/veroeffentlichung_checkliste.md.
 """
 
 from __future__ import annotations
@@ -44,13 +31,8 @@ import pandas as pd
 
 from aguirre.config import DB_CACHE_DIR, DB_EXTERN_DIR
 
-# Der Ordner heisst apd, ohne Versionsnummer -- wie dbaasp/ und dramp/.
-# Die Version steht in data_tracked/extern/QUELLEN.md, festgenagelt am SHA256.
 APD_ORDNER = (DB_CACHE_DIR / "apd",)
-# Das Muster ist an beiden Enden locker, weil der Dateiname auf dem Weg vom
-# Server in den Cache leidet: das "r" fehlte in einer von Hand benannten
-# Fassung, und ein Browser-Download haengt gern ".txt" an. Server-Name ist
-# "naturalAMPs_APD2024a.fasta".
+
 FASTA_MUSTER = "nat*AMPs_APD*.fasta*"
 
 APD_ID = re.compile(r"^AP\d{4,6}$")
@@ -91,12 +73,9 @@ def lese_fasta(pfad: Path) -> list[tuple[str, str]]:
 
     aguirre.data.read_fasta erwartet EINE Zeile pro Sequenz und wirft bei
     umgebrochenen Dateien einen Fehler. Fremd-FASTAs sind haeufig auf 60 oder
-    70 Zeichen umgebrochen, deshalb hier ein eigener Leser, der die Zeilen
-    eines Eintrags zusammensetzt. aguirre.data bleibt unangetastet, weil daran
-    die Trainingspipeline haengt.
+    70 Zeichen umgebrochen, daher hier ein eigener Leser, der die Zeilen
+    eines Eintrags zusammensetzt.
 
-    Liest auch .gz direkt -- UniProt liefert seine Downloads gepackt aus,
-    und die Datei soll so liegen bleiben, wie der Server sie geschickt hat.
 
     Returns:
         Liste von (header, sequence) in Dateireihenfolge. Der Header ist ohne
@@ -133,14 +112,7 @@ def baue_novelty_csv(
 ) -> pd.DataFrame:
     """APD-Sequenzen als CSV fuer die Novelty-Referenz.
 
-    Wie bei DRAMP wird NICHT nach Modifikationen gefiltert: ein generiertes
-    Peptid, das einem bekannten AMP gleicht, ist nicht neu, unabhaengig davon
-    wie dieses AMP modifiziert ist. Sequenzen werden grossgeschrieben, weil
-    MMseqs2 Klein- und Grossbuchstaben nicht unterscheidet.
-
-    Nicht-kanonische Zeichen werden nur GEZAEHLT, nicht entfernt -- fuer eine
-    Aehnlichkeitssuche sind sie unschaedlich, und ein stiller Verlust von
-    Referenzsequenzen waere schlimmer als ein X im Alignment.
+    Nicht-kanonische Zeichen werden nur GEZAEHLT, nicht entfernt.
     """
     quelle = Path(pfad) if pfad else finde_fasta()
     eintraege = lese_fasta(quelle)
@@ -148,8 +120,7 @@ def baue_novelty_csv(
     df = pd.DataFrame(eintraege, columns=["header", "sequence"])
     gelesen = len(df)
 
-    # Die Header sind blanke ">AP00001" ohne Beschreibung -- der erste Token
-    # ist alles, was drinsteht. Eine name-Spalte waere in jeder Zeile leer.
+    # Die Header sind blanke ">AP00001" ohne Beschreibung
     df["apd_id"] = df["header"].str.split(n=1).str[0]
 
     # Die Datei von APD beginnt mit einem Pseudo-Header
@@ -157,9 +128,7 @@ def baue_novelty_csv(
     # ueber dieselbe Suchfunktion erzeugt, und deren Trefferzeile landet als
     # erster Header in der Datei. Nachgeprueft am Direktdownload von
     # https://aps.unmc.edu/assets/sequences/naturalAMPs_APD2024a.fasta:
-    # 3307 Header fuer 3306 Peptide. Er hat keine Sequenz, wuerde aber als
-    # Eintrag mit apd_id "Your" durchlaufen und die Zaehlungen verfaelschen,
-    # darum explizit auf das Kennungsmuster filtern.
+    # 3307 Header fuer 3306 Peptide. 
     ist_amp = df["apd_id"].str.fullmatch(APD_ID).fillna(False)
     kein_amp = int((~ist_amp).sum())
     df = df[ist_amp].copy()
