@@ -40,17 +40,8 @@ def baue_random_len(
 
     Args:
         komposition: "uniform" zieht gleichverteilt aus cfg.AS_alphabet.
-            Ein Pfad zu einer Protein-FASTA zieht stattdessen nach deren
-            Aminosaeurehaeufigkeiten.
 
-            "uniform" ist der schwaechere Gegner: echte Proteine sind weit
-            von Gleichverteilung entfernt, AMPs zusaetzlich K/R/L-reich. Ein
-            Modell schlaegt Gleichverteilung also schon, wenn es nur die
-            Komposition gelernt hat. Mit Hintergrundhaeufigkeit misst man,
-            was darueber hinausgeht. Beide zu bauen kostet fast nichts und
-            ergibt eine Leiter statt eines Punkts -- als Hintergrundquelle
-            bietet sich der UniProt-Download an, der fuer den anderen Boden
-            ohnehin heruntergeladen wird.
+
         min_len, max_len: Laengenfenster des Pools, Default 5 bis 50 --
             siehe uniprot.laengen_pool fuer die Begruendung.
         seed: Default Config().seed.

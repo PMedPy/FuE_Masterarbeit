@@ -1,22 +1,21 @@
-"""Abschnitt 2 -- ESM-2 als Encoder UND Decoder.
+""" ESM-2 Wrapper.
 
-Beide Richtungen gehoeren in EINE Klasse: sie brauchen dasselbe Modell,
+Encoder und Decoder für den Denoiser: Denoising innerhalb 
+ESM2-Embedding-Repraesentationsraum.
+
+Encoder und Decoder brauchen dasselbe Modell,
 dasselbe `alphabet` und dieselbe Indexliste der 20 Standard-Aminosaeuren.
-Getrennt waeren es zwei Stellen, an denen die Token-Indizes auseinanderlaufen
-koennen -- und ESM wuerde zweimal geladen.
+Getrennt koennten die Token-Indizes auseinanderlaufen
 
-Es gibt hier KEINEN gelernten Latent Space: der Raum ist der
-Repraesentationsraum von ESM-2, der Decoder ist ESM-2s eigener `lm_head`.
-Beide bleiben eingefroren (eval-Modus, kein Gradient).
+der Decoder ist ESM-2s eigener `lm_head`.
+Beide Komponenten bleiben eingefroren (eval-Modus, kein Gradient).
 
     encode(seqs: list[str])  -> (B, L, D) float32
     decode(emb: (B, L, D))   -> list[str]
 
 Fuer decode(): Logits ueber das volle ESM-Vokabular (33 Token), dann nur die
-20 Spalten der Standard-Aminosaeuren auswaehlen und darueber argmax --
-sonst generiert das Modell Masken- und Sondertoken.
+20 Spalten der Standard-Aminosaeuren auswaehlen und darueber argmax 
 
-Modell: esm2_t6_8M_UR50D  ->  D = 320, 6 Layer
 """
 
 import torch 
@@ -68,7 +67,7 @@ class ESMWrapper(nn.Module):
         ## Encoder.
         ### Introduction: 
         Transformiert Peptidsequenzen in ESM-2 Embeddings (representations) in gewünschter Modelgröße (8M, oder 650M-Model). 
-        Peptidsequenzen (Liste an Strings), werden nach Embedding auf maximale batch-länge mittels ESM-2 Internen Padding  (siehe batch_converter) verlängert und durch eigene Längen per Pad-Funktion auf maximale Länge (default 42) padden. 
+        Peptidsequenzen (Liste an Strings), werden nach Embedding auf maximale batch-länge mittels ESM-2 Internen Padding  (siehe batch_converter) verlängert und durch eigene Längen per Pad-Funktion auf maximale Länge (default 50) padden. 
 
         - Notiz: BOS und EOS werden erst nach Attentionblöcke abgeschnitten, sodass Positionsinformationen sich schon in der Embeddingdimension D befinden. 
         -  Decoder: Keine Attention-Layer, nur Linear -> GELU -> LayerNorm -> Linear. 
@@ -77,8 +76,8 @@ class ESMWrapper(nn.Module):
 
         ### Output: 
         - Tupel aus dem Embedded Tensor dims (B,L_Max, D), mit L_max der maximalen Peptidlänge und D, der Embeddingdimension und der Liste an Sequenzlängen (B).
-        ransformiert Peptidsequenzen in ESM-2 Embeddings in gewünschter Modelgröße (8M, oder 650M-Model). 
-        Peptidsequenzen (Liste an Strings), werden nach Embedding auf maximale batch-länge mittels ESM-2 Internen Padding  (siehe batch_converter) verlängert und durch eigene Längen per Pad-Funktion auf maximale Länge (default 42) padden. 
+        ransformiert Peptidsequenzen in ESM-2-Embeddings in gewünschter Modelgröße (8M, 150M oder 650M-Model). 
+        Peptidsequenzen (Liste an Strings), werden nach Embedding auf maximale batch-länge mittels ESM-2 Internen Padding  (siehe batch_converter) verlängert und durch eigene Längen per Pad-Funktion auf maximale Länge (default 50) padden. 
         """
 
         #==Fehler bei L_batch > L_max auffangen==
@@ -109,11 +108,11 @@ class ESMWrapper(nn.Module):
     @torch.no_grad()
     def decode(self, reps: torch.Tensor, lengths: List[int], names: List[str] = None) -> dict:
         """## Decoder.
-        Benutzt Language Modeling Head (LM-Head) von ESM-2 in gewünschter Modellgröße (8M oder 650M), um Sequenz aus Embeddingraum (320, oder 1280) in Sequenzstring zu übersetzen. 
+        Benutzt Language Modeling Head (LM-Head) von ESM-2 in gewünschter Modellgröße (8M, 150M oder 650M), um Sequenz aus Embeddingraum (320, 640 oder 1280) in Sequenzstring zu übersetzen. 
 
         ### Introduction:
         - Lm-Head gibt wahrscheinlichste Aminosäure an den jeweiligen Positionen aus.
-        - Kleiner Head, nur mit:  Linear -> GELU -> LayerNorm -> Linear, keine Attention-Layer.
+        - Head, nur mit:  Linear -> GELU -> LayerNorm -> Linear, keine Attention-Layer.
 
         ### Args:
         - Representations: torch.Tensor, shape (B, L_max, D) (Embeddings aus Encode oder generierte Sequenzen in Embeddingraum aus dem Diffusionsmodell)

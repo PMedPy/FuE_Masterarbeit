@@ -1,8 +1,8 @@
 """Abschnitt 0: Zentrale Konfiguration.
 
-Eine einzige Dataclass, die ALLE Hyperparameter und Pfade haelt. Jede andere
-Klasse bekommt sie im Konstruktor uebergeben, statt sich Werte selbst zu
-suchen. Damit ist ein Trainingslauf vollstaendig durch ein Config-Objekt
+Eine einzige Dataclass, die alle Hyperparameter und Pfade haelt. Jede andere
+Klasse bekommt sie im Konstruktor uebergeben.
+Damit ist ein Trainingslauf vollstaendig durch ein Config-Objekt
 beschrieben -- und reproduzierbar, sobald du es als YAML mitschreibst.
 
 Zu befuellen (Vorschlag, Gruppen):
@@ -43,9 +43,6 @@ EVAL_SET_DIR = TRACKED_DIR / "eval_sets"
 def _yaml_safe(obj):
     """Rekursiv yaml-taugliche Typen erzwingen: Path -> str, Tupel -> Liste.
 
-    Liegt hier und nicht in helpers.py, weil Config selbst es braucht und
-    helpers.py bereits aus config.py importiert -- andersherum waere es ein
-    Zirkelimport. helpers.py reicht den Namen weiter.
     """
     if isinstance(obj, dict):
         return {k: _yaml_safe(v) for k, v in obj.items()}
@@ -59,14 +56,14 @@ def _yaml_safe(obj):
 #==Configurations==
 @dataclass
 class Config:
-    """Alle Hyperparameter eines Laufs an einer Stelle."""
+    """Alle Hyperparameter an einer Stelle."""
     #==Grunlegendes==
     seed: int = 666
     AS_alphabet: str = "LAGVSERTIDPKQNFYMHWC"
     esm_model_name: str = "esm2_t33_650M_UR50D" # "esm2_t33_650M_UR50D" oder "esm2_t6_8M_UR50D"
     embed_dim: int = 1280 # 1280 oder 320
     pep_max_len: int = 50
-    pep_min_len: int = 6 # Darunter biologische Unmöglichkeit. Filter
+    pep_min_len: int = 6 # Gesetzt für 
     lower_seq2_threshold: float = 0.3 # Spart Rechenzeit
     upper_seq2_threshold: float = 0.75 #
     device: str = (
@@ -108,8 +105,7 @@ class Config:
     progen_batch_size: int = 32
     # BEWUSST ein anderes Modell als esm_model_name oben: der Generator
     # dekodiert ueber den lm_head des 650M-ESM. Mit demselben Modell zu
-    # bewerten hiesse, den eigenen Decoder zu messen. Beide Felder immer
-    # zusammen aendern -- der Scorer prueft embed_dim.
+    # bewerten hiesse, den eigenen Decoder zu messen. 
     esm_scorer_model_name: str = "esm2_t30_150M_UR50D" # "esm2_t6_8M_UR50D" oder "esm2_t33_650M_UR50D" oder "esm2_t30_150M_UR50D"
     esm_scorer_embed_dim: int = 640 # 320 (8M) oder 1280 (650M) oder 640 (150M)
 
@@ -141,34 +137,11 @@ class Config:
     apex_inaktiv_schwelle: float = 64.0  
 
     #==Plots (Evaluation)==
-    # Kategoriale Palette: eine Farbe je Gruppe (train, generiert, gefiltert...).
-    # Zuweisung in fester Reihenfolge -- eine Gruppe behaelt ihre Farbe ueber
-    # alle Abbildungen hinweg, auch wenn in einer Abbildung eine Gruppe fehlt
-    # (z.B. die Referenz im Enrichment-Plot).
-    #
+    
     # Tol muted (Paul Tol, https://sronpersonalpages.nl/~pault/colourschemes.pdf),
     # acht der neun Farben. Fuer Farbfehlsichtigkeit ENTWORFEN, nicht
     # nachtraeglich darauf geprueft -- Deuteranopie, Protanopie und
     # Tritanopie stecken im Entwurf des Schemas.
-    #
-    # Weggelassen: Oliv (#999933). Es liegt in der Graustufe nur 0,025 von
-    # Teal entfernt und ist damit die redundanteste der neun.
-    #
-    # Schwarzweissdruck. Relative Luminanz der acht, in dieser Reihenfolge:
-    #     0,036  0,546  0,323  0,136  0,599  0,237  0,070  0,150
-    # Drei Paare liegen eng beieinander -- indigo/wein 0,034,
-    # gruen/purpur 0,014, cyan/sand 0,053. Bei den sieben Panel-Sets faellt
-    # keines davon zusammen, weil report.linienstil() zusaetzlich nach Rolle
-    # unterscheidet und die engen Paare ueber verschiedene Linienarten
-    # verteilt sind:
-    #     durchgezogen (Kandidaten)  0,036 / 0,546 / 0,323
-    #     gestrichelt  (Boeden)      0,599 / 0,237 / 0,070
-    #     gepunktet    (Decke)       0,136, allein
-    # Kleinster Abstand innerhalb einer Linienart: 0,167.
-    #
-    # ACHTUNG: das haengt an der REIHENFOLGE der Sets (Kandidaten zuerst,
-    # dann Decke, dann Boeden). Wird sie geaendert, die Luminanzen je
-    # Linienart neu pruefen, nicht nur die Farben.
     plot_farben: tuple[str, ...] = (
         "#332288",   # 0  indigo
         "#88CCEE",   # 1  cyan
@@ -180,18 +153,14 @@ class Config:
         "#AA4499",   # 7  purpur -- Reserve, bei sieben Sets ungenutzt
     )
     # Sequenzielle Colormap fuer Heatmaps (Positionsprofile). Ein Farbton von
-    # hell nach dunkel -- kein Regenbogen, sonst liest man Spruenge in die
-    # Daten hinein, die nicht da sind. Alternativen: "cividis", "magma".
+    # Alternativen: "cividis", "magma".
     plot_cmap: str = "viridis"
     plot_dpi: int = 300                # Aufloesung gespeicherter PNGs
     plot_grid_alpha: float = 0.3       # Deckkraft der Hilfslinien
 
     # ==== Shuffle-Score ====
     # Gehoeren in die Config: to_yaml
-    # schreibt die Config neben die Ergebnisse, damit steht K in der
-    # Provenienz des Laufs. Sonst ist der einzige Nachweis der
-    # Fingerprint-String "shuffle-...-K50-s0", und den liest niemand, wenn in
-    # sechs Monaten die Frage kommt, mit welchem K die Zahlen entstanden sind.
+   
     shuffle_score_n_perm: int = 50
     shuffle_score_seed: int = 0
     shuffle_score_min_distinct: int = 12_500
@@ -201,9 +170,7 @@ class Config:
     def to_yaml(self, path: str | Path) -> Path:
         """Config nach YAML schreiben -- die Provenienz eines Laufs.
 
-        Jeder Lauf schreibt seine Config neben die Ergebnisse. Ohne sie sieht
-        man einer Abbildung nach drei Monaten nicht mehr an, welches Modell,
-        welche Schwelle, welcher Datensatz dahinterstand.
+        Jeder Lauf schreibt seine Config neben die Ergebnisse.
         """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -220,10 +187,7 @@ class Config:
     def from_yaml(cls, path: str | Path) -> "Config":
         """Config aus YAML rekonstruieren.
 
-        YAML kennt weder Tupel noch Path -- beide kommen als Liste bzw. str
-        zurueck. Hier werden sie anhand der Feld-Annotationen zurueckgewandelt;
-        ohne das waere z.B. apex_bundle_path ein str und .is_file() wuerde
-        mit AttributeError sterben.
+        YAML kennt weder Tupel noch Path.
         """
         with open(Path(path), encoding="utf-8") as f:
             d = yaml.safe_load(f) or {}

@@ -1,24 +1,21 @@
-"""Abschnitt 1 + 3 -- Rohdaten und Dataset/Dataloader.
+"""Rohdaten und Dataset/Dataloader.
 
-Abschnitt 1: Sequenzen laden und filtern.
-    Eingang  : CSV/FASTA
-    Ausgang  : list[str], NUR AMPs (keine Non-AMPs -- ein unkonditioniertes
-               Diffusionsmodell lernt die Verteilung seiner Trainingsdaten)
-    Schritte : Laengenfilter, nur die 20 Standard-Aminosaeuren,
-               Duplikate entfernen, Train/Val-Split
+Abschnitt 1: Sequenzen laden und filtern
+lesen und bau von fasta-dateien für 
+mmseqs2 Verwandschaftsberechnung.
 
-Abschnitt 3: Dataset, das vorberechnete Embeddings ausliefert.
-    __getitem__ gibt zurueck:
-        emb           (L, D)   float32
-        padding_mask  (L,)     bool   -- True = Padding, wird maskiert
-    Nach dem Collate im Dataloader:
-        emb           (B, L, D)
-        padding_mask  (B, L)
+Abschnitt 2: mmseqs2-suchalgorithmus, 
+Clustern und splitting von Trainingsdatenset nach offiziellen Repository von torres et al 
+(siehe data / torres_train_sequences.csv).
+Setsplits in 80%, 10%, 10% Training, Validierung und Test.
 
-Wichtig: Embeddings EINMAL vorberechnen und cachen, nicht im __getitem__
-berechnen. Sonst laeuft ESM in jedem Epoch neu und jeder Testlauf wird zaeh.
+Abschnitt 3: Datenkoordinieren:
+Berechnete ESM-2 Embeddings (aus 8M und 650M ESM-2-Model) der gespliteten Sets verwalten
+Standardisierung der Trainingsdaten und moeglichkeit Standardisierung rückgängig für 
+sampler.py zu machen.
 
-Notiz Paul: Das muss nochmal geändert werden. 
+Wichtig: Embeddings werden einmal vorberechnet und im cache gespeichert für Rechenzeitersparnis
+
 """
 import torch
 from torch.utils.data import Dataset

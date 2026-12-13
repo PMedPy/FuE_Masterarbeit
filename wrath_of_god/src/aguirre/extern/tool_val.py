@@ -1,13 +1,10 @@
 """tool_val.py -- gemessene MICs gegen APEX und ANIA.
 
 Der Datensatz fuer den Praediktorenvergleich: Peptide mit GEMESSENER MIC aus
-den Datenbanken, dazu die Vorhersagen beider Werkzeuge. Unabhaengig von
-unseren generierten Daten und von Torres -- er beantwortet nur die Frage, wie
+den Datenbanken, dazu die Vorhersagen beider Werkzeuge. Er beantwortet nur die Frage, wie
 gut APEX und ANIA ueberhaupt treffen.
 
-Quellen sind DBAASP und DRAMP; APD und UniProt liefern keine MICs. Es ist
-eine VEREINIGUNG beider Messtabellen, keine Schnittmenge: jede Messung zaehlt,
-Duplikate fallen bei der Aggregation je (Sequenz, Spezies) zusammen.
+Quellen sind DBAASP und DRAMP; APD und UniProt liefern keine MICs.
 
 Ablauf, drei Schritte mit einem manuellen dazwischen:
 
@@ -17,10 +14,9 @@ Ablauf, drei Schritte mit einem manuellen dazwischen:
     3. ergaenze_apex() + ergaenze_ania()
 
 Zensierte Messungen bleiben drin und behalten ihre Richtung in `zensur`.
-Sie als Zahl zu behandeln waere der haeufigste Fehler in solchen Vergleichen:
-ein ">200" ist keine Messung, sondern eine Schranke, und beide Praediktoren
+Ein ">200" ist keine Messung, sondern eine Schranke, und beide Praediktoren
 wuerden davon in dieselbe Richtung verzerrt. Wie sie ausgewertet werden,
-steht in bayes.py-Teil dieses Moduls (posterior_gitter).
+steht unter scripts / 15_APEX_vs_ANIA.py (posterior_gitter).
 """
 
 from __future__ import annotations
@@ -55,9 +51,7 @@ MIC_BAENDER = ((0.0, 8.0, "niedrig (<=8 uM)"),
 
 KANONISCH = r"^[ACDEFGHIKLMNPQRSTVWY]+$"
 
-# Fertige Bildunterschrift zu plot_baender. Steht hier und nicht nur im
-# LaTeX, damit sie mit der Abbildung zusammen gepflegt wird -- aendert sich
-# die Konstruktion, faellt die veraltete Unterschrift direkt daneben auf.
+
 BILDUNTERSCHRIFT_BAENDER = """\
 Vorhergesagte gegen gemessene MIC, getrennt nach Spezies. Aufgetragen ist
 der Zehnerlogarithmus der MIC in µM; die Boxplots sind in dieser
@@ -111,8 +105,7 @@ def _aus_dramp(pfad: Path | None = None) -> pd.DataFrame:
     """DRAMP-Messungen auf das gemeinsame Schema bringen.
 
     baue_vergleich_csv hat schon auf linear, L-Stereochemie, N-Terminus frei
-    und C-Terminus frei/amidiert gefiltert -- die Spalten sind hier konstant
-    und werden trotzdem explizit gesetzt, damit das Schema stimmt.
+    und C-Terminus frei/amidiert gefiltert.
     """
     d = pd.read_csv(Path(pfad or DB_EXTERN_DIR / "dramp_vergleich.csv"))
     return pd.DataFrame({
@@ -132,7 +125,7 @@ def _aus_dramp(pfad: Path | None = None) -> pd.DataFrame:
 def _aggregiere(gruppe: pd.DataFrame) -> pd.Series:
     """Eine Zeile je (Sequenz, Spezies) aus mehreren Messungen.
 
-    Median ueber log10(MIC) der UNZENSIERTEN Messungen. Median statt Mittel,
+    Median ueber log10(MIC) der unzensierten Messungen. Median statt Mittel,
     weil MIC-Werte aus verschiedenen Laboren weit streuen; log, weil die
     Messung in Zweierverduennungen laeuft.
 
@@ -185,10 +178,8 @@ def baue_tool_val(
         3. N-Terminus frei; C-Terminus frei oder amidiert
         4. Laenge min_len..max_len (APEX kann nichts darueber)
 
-    Amidierung bleibt DRIN und bekommt die Spalte `c_amidiert`. Sie macht
-    bei DRAMP zwei Drittel der Daten aus; sie wegzuwerfen hiesse, den
-    Datensatz zu halbieren. Mit der Spalte laesst sich der Vergleich einmal
-    gesamt und einmal nur unmodifiziert berichten.
+    Amidierung bleibt in den Daten und bekommt die Spalte `c_amidiert`. Sie macht
+    bei DRAMP zwei Drittel der Daten aus.
 
     Returns:
         DataFrame mit sequence, species, mic_mess, zensur, n_mess,
@@ -255,9 +246,6 @@ def baue_tool_val(
 
 def schreibe_ania_fasta(df: pd.DataFrame, out_fasta: Path) -> Path:
     """Eindeutige Sequenzen als FASTA fuer das ANIA-Webtool.
-
-    Eine Sequenz kann fuer mehrere Spezies gemessen sein; ANIA sagt alle drei
-    auf einmal vorher, deshalb reicht jede Sequenz EINMAL.
     """
     out_fasta = Path(out_fasta)
     out_fasta.parent.mkdir(parents=True, exist_ok=True)
@@ -276,10 +264,9 @@ def schreibe_ania_fasta(df: pd.DataFrame, out_fasta: Path) -> Path:
 def ergaenze_apex(df: pd.DataFrame, cfg=None) -> pd.DataFrame:
     """APEX ueber die eindeutigen Sequenzen, je Spezies geometrisch gemittelt.
 
-    APEX sagt je STAMM vorher, gemessen wird je SPEZIES. Zusammengefasst wird
+    APEX sagt je Stamm vorher, gemessen wird je spezies. Zusammengefasst wird
     geometrisch (siehe APEX_STAEMME). Gerechnet wird einmal je eindeutiger
-    Sequenz, nicht je Zeile -- dieselbe Sequenz steht fuer bis zu drei
-    Spezies in der Tabelle.
+    Sequenz.
     """
     from aguirre.config import Config
     from aguirre.evaluation import baue_scorer
@@ -316,17 +303,11 @@ def ergaenze_ania(df: pd.DataFrame, ania_csv: Path,
         ID,Sequence,Sequence Length,E. coli,S. aureus,P. aeruginosa
 
     Die Spezies werden ueber Teilstrings zugeordnet (coli, aureus,
-    aeruginosa), damit kleine Formatwechsel nichts brechen. Passt es nicht,
-    meldet die Funktion die gefundenen Spalten, statt still zu verschmelzen.
+    aeruginosa)
 
     EINHEIT: ANIA gibt LOG MIC aus, nicht MIC -- die Spaltenkoepfe der
     Tabelle verschweigen es, die Achsenbeschriftung der Weboberflaeche nennt
-    "(log MIC)". log_basis=10 rechnet zurueck. Dass es der Zehnerlogarithmus
-    ist und nicht der natuerliche, ist an den Daten geprueft: ueber 6 442
-    unzensierte Paare liegt der Median des log10-Residuums bei -0,07
-    (Faktor 0,85) fuer die Basis 10, aber bei -0,55 (Faktor 0,28) fuer e.
-    Mit der falschen Basis haette ANIA eine systematische Unterschaetzung um
-    Faktor 3,6, die reines Artefakt waere.
+    "(log MIC)". log_basis=10 rechnet zurueck. 
 
     log_basis=None nimmt die Spalten unveraendert, falls das Webtool sein
     Format aendert.
@@ -378,11 +359,9 @@ def ergaenze_ania(df: pd.DataFrame, ania_csv: Path,
 def residuen(df: pd.DataFrame, pred_spalte: str) -> pd.DataFrame:
     """log10(Vorhersage) - log10(Messung), mit Zensurrichtung.
 
-    Wie die Zensur sich auf das RESIDUUM uebertraegt, ist der Punkt, an dem
-    man sich leicht vertut:
-
-        ">200"  wahre MIC groesser  -> wahres Residuum KLEINER als beobachtet
-        "<1"    wahre MIC kleiner   -> wahres Residuum GROESSER als beobachtet
+    Auwirkung der Zensur auf das Residuum:
+        ">200"  wahre MIC groesser  -> wahres Residuum kleiner als beobachtet
+        "<1"    wahre MIC kleiner   -> wahres Residuum groesser als beobachtet
 
     Die Richtung dreht sich also um, weil die Messung im Nenner steht.
     "~" ist der Mittelwert einer angegebenen Spanne und zaehlt als beobachtet.
@@ -401,49 +380,15 @@ def posterior_gitter(r: np.ndarray, art: np.ndarray, nu: int = 4,
                      n_mu: int = 401, n_sigma: int = 241) -> dict:
     """Posterior fuer Lage mu und Streuung sigma der Residuen, auf einem Gitter.
 
-    Zwei Parameter, also ist ein Gitter exakt -- kein Sampler, keine
-    Konvergenzdiagnostik, bei gleichem Gitter reproduzierbar bis aufs Bit.
+    Zwei Parameter, also ist ein Gitter exakt. Ein MCMC-Sampler ist hier nicht nötig
+    Die Konvergenzdiagnostik ist damit reproduzierbar.
 
     Likelihood ist Student-t mit nu=4 statt Normal: MIC-Residuen haben
     schwere Raender (ein Praediktor liegt gelegentlich um Faktor 1000
     daneben), und eine Normalverteilung liesse ihre Lage von solchen
     Ausreissern ziehen.
 
-    ACHTUNG, hart erkaufte Einsicht: die Zensurbehandlung ueber CDF/SF ist
-    NUR gueltig, wenn die Schranke fest und vom latenten Wert unabhaengig
-    ist -- der Lehrbuchfall der Survival-Analyse. Hier ist sie das NICHT.
-    Zensiert wird die MESSUNG, und die steht im Nenner des Residuums:
-
-        r_obs = log(pred) - log(c)  und  r_wahr = r_obs - log(c_wahr / c)
-
-    Die "Schranke" r_obs haengt also selbst von r ab. Die uebliche
-    zensierte Likelihood ist damit fehlspezifiziert. Eine Simulation mit
-    150 Replikationen, 22 % rechtszensiert, zeigt die Folge deutlich:
-
-        nur unzensiert   Fehler +0,002   HDI-Deckung 87 %   <- richtig
-        Zensur als CDF   Fehler -0,075   HDI-Deckung 27 %
-        Zensur als Wert  Fehler +0,090   HDI-Deckung 15 %
-
-    Sauber waere ein gemeinsames Modell fuer Messung UND Fehler, das die
-    unbekannte wahre MIC herausintegriert -- dafuer braeuchte man eine
-    Verteilungsannahme ueber die MICs selbst. Der Aufwand lohnt nicht:
-    zensierte Punkte werden stattdessen separat als Trefferquote berichtet
-    (siehe bayes_tabelle). Die Parameter art="obergrenze"/"untergrenze"
-    bleiben, weil sie fuer echte feste Schranken korrekt sind -- fuer
-    MIC-Residuen aber bitte nicht benutzen.
-
-    Prior: flach in mu, flach in log(sigma) -- letzteres ist das uebliche
-    schwach informative fuer einen Skalenparameter und steckt darin, dass
-    das sigma-Gitter logarithmisch gelegt ist.
-
-    Das Gitter wird an die Daten gelegt und ist NICHT fest. Ein festes
-    Fenster von -3 bis 3 klingt grosszuegig, ist es aber nicht: bei n = 400
-    ist der Posterior etwa 0,07 breit, also drei Gitterzellen. Das HDI wird
-    dann quantisiert und systematisch zu schmal -- und zwar umso mehr, je
-    mehr Daten man hat, was die Richtung ist, in der man es am wenigsten
-    erwartet. Zentrum und Breite kommen deshalb aus Median und MAD der
-    Residuen, mit reichlich Luft. mu_bereich ueberschreibt das von Hand.
-
+    
     Returns:
         dict mit mu (Gitter), post (Randposterior von mu), p_ueberschaetzt
         (P(mu>0)), median, hdi89, faktor (10**median) und faktor_hdi.
@@ -529,16 +474,6 @@ def bayes_tabelle(df: pd.DataFrame,
                   out_csv: Path | None = None) -> pd.DataFrame:
     """Je Spezies und Werkzeug: um welchen Faktor wird systematisch verfehlt?
 
-    Der Faktor wird NUR aus unzensierten Messungen geschaetzt; die
-    rechtszensierten stehen als `treffer_zensiert` daneben -- der Anteil,
-    bei dem die Vorhersage ebenfalls oberhalb der Schranke liegt. Das ist
-    fuer sie die einzige beantwortbare Frage, und fuer APEX bei inaktiven
-    Peptiden eine aussagekraeftige.
-
-    Die Zahl, die in die Arbeit gehoert, ist `faktor` mit HDI, nicht
-    p_ueberschaetzt: bei einigen hundert Punkten ist P(mu>0) fast immer 0
-    oder 1, also keine Information. "APEX ueberschaetzt um Faktor 2,3
-    (89 %-HDI 1,9-2,8)" sagt dagegen etwas.
     """
     basis = df[~df["c_amidiert"]] if nur_unmodifiziert else df
     zeilen = []
@@ -590,12 +525,8 @@ def bayes_tabelle(df: pd.DataFrame,
 # ---------------------------------------------------------------------------
 
 def _speichere(fig, out: Path, dpi: int, cfg) -> None:
-    """Abbildung sichern, aber keinen Verzeichnisbaum erfinden.
+    """Abbildung sichern
 
-    parents=False mit Absicht: ein vertippter Pfad soll abbrechen und nicht
-    stillschweigend einen zweiten "Ausarbeitung"-Ordner an der falschen
-    Stelle anlegen. Eine Ebene wird angelegt, das ist Bequemlichkeit; zwei
-    waeren schon ein Hinweis darauf, dass der Pfad nicht stimmt.
     """
     if not out.parent.exists():
         if not out.parent.parent.exists():
@@ -611,9 +542,6 @@ def _speichere(fig, out: Path, dpi: int, cfg) -> None:
 def _waehle_farben(farben, n: int, standard_index: tuple[int, ...], cfg) -> list[str]:
     """Farben aufloesen: entweder die uebergebenen oder die Vorgabe.
 
-    Die Vorgabe zeigt auf Indizes in cfg.plot_farben statt auf Hexwerte --
-    aenderst du dort die Palette, ziehen die Abbildungen mit, und die
-    Farbzuordnung bleibt ueber alle Abbildungen des Projekts dieselbe.
     """
     if farben is None:
         return [cfg.plot_farben[i % len(cfg.plot_farben)]
@@ -630,36 +558,20 @@ def plot_baender(df: pd.DataFrame,
                  out: Path | None = None, dpi: int = 400):
     """Drei Achsen (Spezies), je drei MIC-Baender, je Band ein Kasten pro Quelle.
 
-    Das gemessene MIC ist als erster Kasten je Band mit drin -- ohne ihn
-    sieht man die Abweichung nicht, sondern muss sie sich denken.
-
     Args:
-        farben: eine Farbe je Reihe, Messung zuerst. Default sind die ersten
-            Eintraege aus cfg.plot_farben, also Rot fuer die Messung und die
-            beiden Gruentoene fuer die Werkzeuge.
+        farben: eine Farbe je Reihe, Messung zuerst. 
         zensur_kasten: Angaben zu den rechtszensierten Messungen unter jede
             Achse setzen. Default aus -- dieselbe Information steht in
             bayes_tabelle (Spalten n_zensiert, treffer_zensiert) und in der
             unteren Zeile von plot_scatter, und dreimal dasselbe macht die
             Abbildung nur unruhig.
 
-    WARNUNG, die in die Bildunterschrift gehoert: die Baender sind nach der
-    GEMESSENEN MIC gebildet und aufgetragen wird die VORHERGESAGTE. Damit
-    bekommt man Regression zur Mitte geschenkt -- das niedrige Band enthaelt
-    bevorzugt Messungen, deren Rauschen nach unten zeigt, also wirkt jeder
-    Praediktor dort zu hoch und im hohen Band zu niedrig. Das passiert auch
-    bei einem perfekten, nur verrauschten Praediktor. Der Scatter in
-    plot_scatter hat dieses Artefakt nicht.
     """
     import matplotlib.pyplot as plt
     from aguirre.config import Config
 
     cfg = Config()
-    # In log10 RECHNEN, nicht bloss die Achse log skalieren. Median und Box
-    # waeren identisch -- Quartile sind rangbasiert --, die Whisker nicht:
-    # sie reichen bis 1,5 x IQR, und der IQR wird im Datenraum gebildet. Bei
-    # Rohwerten auf log-Achse waere das ein linear bestimmtes Kriterium, nur
-    # log gezeichnet. MIC lebt multiplikativ, also ist log der Datenraum.
+    
     reihen = ["mic_mess", *[s for s in pred_spalten if s in df.columns]]
     # Eine Farbe je Reihe, gemessen zuerst. Vorgabe: Rot fuer die Messung,
     # dann die beiden Gruentoene fuer die Werkzeuge.
@@ -680,8 +592,7 @@ def plot_baender(df: pd.DataFrame,
 
     # Nur Messungen mit echtem Zahlenwert. Bei einer rechtszensierten Zeile
     # ist mic_mess die Schranke, nicht die Messung -- sie als Zahl in einen
-    # Boxplot zu legen, waere derselbe Fehler, den wir beim Faktor vermeiden,
-    # und er traefe die rote Reihe und die Baendereinteilung gleichzeitig.
+    # Boxplot zu legen, waere derselbe Fehler, den beim Faktor vermieden wird.
     unzensiert = df[df["zensur"].isin(["=", "~"])]
     weg = len(df) - len(unzensiert)
     if weg:
@@ -728,9 +639,8 @@ def plot_baender(df: pd.DataFrame,
                 f"{s.replace('mic_','')} {(z[s] > z['mic_mess']).mean():.0%}"
                 for s in pred_spalten if s in z.columns)
             zeilen.append(f"  {name:<8s} n = {len(z):<5d} {anteile}")
-        # UNTER die Achse, nicht hinein: im Feld verdeckte der Kasten die
-        # Antennen der unteren Baender. Der Platz dafuer kommt aus dem
-        # rect-Argument von tight_layout weiter unten.
+
+       
         ax.text(0.0, -0.17, "\n".join(zeilen), transform=ax.transAxes,
                 va="top", ha="left", fontsize=8, family="monospace",
                 bbox={"facecolor": "white", "alpha": 0.9, "edgecolor": "0.8",
@@ -757,14 +667,8 @@ def plot_scatter(df: pd.DataFrame,
 
     Die Abbildung ohne das Regressions-zur-Mitte-Artefakt der Baender.
 
-    Getrennte Zeilen, weil die beiden Faelle verschiedene Fragen stellen.
-    Oben steht ein Punkt fuer ein Wertepaar, und der Abstand zur
-    Winkelhalbierenden IST der Fehler -- daraus kommt der Faktor. Unten ist
-    die x-Koordinate nur eine untere Schranke: die wahre MIC liegt
-    irgendwo rechts davon. Ein Fehler laesst sich daraus nicht berechnen,
-    nur eine Vertraeglichkeit ablesen -- liegt der Punkt OBERHALB der
-    Winkelhalbierenden, ist die Vorhersage mit der Schranke vertraeglich.
-    Zusammen in einem Feld waere beides nicht unterscheidbar.
+    Der Abstand zur
+    Winkelhalbierenden ist der Fehler -- daraus kommt der Faktor. 
 
     Args:
         farben: eine Farbe je Eintrag in pred_spalten. Default sind die

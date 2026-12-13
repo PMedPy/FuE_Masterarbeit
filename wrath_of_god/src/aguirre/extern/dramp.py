@@ -3,19 +3,12 @@
 DRAMP liefert keine strukturierten Messungen, sondern Freitext. Deshalb zwei
 Ausgaben mit verschiedenem Anspruch:
 
-    dramp_novelty.csv     ALLE Sequenzen, moeglichst inklusiv. Referenz fuer
-                          max_ident_bekannt -- ein generiertes Peptid, das
-                          irgendeinem bekannten AMP gleicht, ist nicht neu,
-                          auch wenn dieses AMP modifiziert oder zyklisch ist.
-                          Hier wird NICHT gefiltert.
+    dramp_novelty.csv     Alle Sequenzen, moeglichst inklusiv. Referenz fuer
+                          max_ident_bekannt
 
     dramp_vergleich.csv   Zweitquelle fuer den Praediktorenvergleich. Streng
                           gefiltert und streng geparst: was sich nicht
-                          eindeutig lesen laesst, wird verworfen und gezaehlt.
-                          Das ist bei einer Zweitquelle legitim -- die
-                          Hauptauswertung laeuft auf DBAASP, wo nach Medium
-                          geschichtet werden kann. DRAMP hat kein Medium,
-                          kein Inokulum und keine Referenz je Messung.
+                          eindeutig lesen laesst, wird verworfen
 
 Das Freitextformat von Target_Organism:
 
@@ -47,6 +40,7 @@ KANONISCH = re.compile(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
 
 # Nur die drei Spezies, die APEX und ANIA gemeinsam abdecken. Abkuerzungen
 # mitgedacht: DRAMP schreibt mal "Staphylococcus aureus", mal "S. aureus".
+# Verwendung von re.compile um Alias abzudecken:
 ZIEL_RE = {
     "Escherichia coli": re.compile(
         r"(?:Escherichia\s+coli|\bE\.\s*coli)", re.I),
@@ -57,8 +51,7 @@ ZIEL_RE = {
 }
 
 # MIC(?!\d) schliesst MIC50 und MIC90 aus -- das sind Populationsstatistiken
-# und kein MIC. Ohne das Negativ-Lookahead wuerde "MIC90=4" als Wert 90
-# gelesen.
+# und kein MIC-Werte. 
 MIC_RE = re.compile(
     r"MIC(?!\d)\s*(?P<rel>[=<>≤≥~]{0,2})\s*"
     r"(?P<wert>\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?)\s*"
@@ -114,11 +107,6 @@ def _wert(roh: str) -> float | None:
 
 def _spezies(text: str) -> str | None:
     """Welche Zielspezies in diesem Textstueck steht.
-
-    Zwei Regeln, die Fehlzuordnungen verhindern:
-    - stehen MEHRERE Zielspezies darin, ist nicht entscheidbar, zu welcher der
-      Messwert gehoert -> None, Zeile wird verworfen
-    - genommen wird das LETZTE Vorkommen, weil der Messwert dahinter steht
     """
     gefunden = [(m.start(), art)
                 for art, rx in ZIEL_RE.items()
@@ -160,8 +148,7 @@ def parse_target_organism(text: str) -> list[dict]:
         if ziel is None or wert is None:
             continue
 
-        # Ein berichteter Bereich ist kein exakter Wert: eigenes Zeichen,
-        # auch wenn kein Relationssymbol dasteht.
+        
         zensur = ZENSUR.get(m.group("rel"), "?")
         if zensur == "=" and ("-" in m.group("wert") or "\u2013" in m.group("wert")):
             zensur = "~"
@@ -203,9 +190,7 @@ def lade_patent(pfad: Path | None = None) -> pd.DataFrame:
 
     Der Patentsatz ist der groesste Block von DRAMP und traegt Sequenzen, die
     in keiner der anderen Quellen stehen: 18 715 Eintraege, 16 586 eindeutige
-    Sequenzen (Stand DRAMP 5.0). Fuer eine NEUHEITSaussage ist er der
-    wichtigste Teil -- ein generiertes Peptid, das in einer Patentschrift
-    steht, ist nicht neu, auch wenn es in keiner Aktivitaetsdatenbank auftaucht.
+    Sequenzen (Stand DRAMP 5.0). Fuer eine Aussage über die Neuheit wichtig.
 
     Die Spaltennamen sind dieselben wie in general_amps.xlsx (DRAMP_ID,
     Sequence, Sequence_Length, Name, Source), deshalb laeuft baue_novelty_csv
@@ -241,7 +226,7 @@ def baue_novelty_csv(
     Begruendung: die Novelty-Referenz soll maximal inklusiv sein. Ein
     generiertes Peptid, das einem zyklischen oder modifizierten bekannten AMP
     gleicht, ist nicht neu -- die Modifikation steht nicht in der Sequenz und
-    aendert an der Aehnlichkeit nichts. Gefiltert wird nur Leeres.
+    aendert an der Aehnlichkeit nichts.
 
     Sequenzen werden grossgeschrieben, weil Kleinbuchstaben in DRAMP
     D-Aminosaeuren bezeichnen und MMseqs2 das nicht unterscheidet.
@@ -291,7 +276,7 @@ def baue_vergleich_csv(
 
     Rund 4 200 DRAMP-Eintraege tragen in diesen Spalten "Not included yet" --
     ohne Annotation ist nicht belegbar, dass ein Peptid linear und
-    unmodifiziert ist, also fallen sie heraus.
+    unmodifiziert ist. Sie fallen daher heraus. 
     """
     df = lade_general() if df is None else df
 
