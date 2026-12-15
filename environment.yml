@@ -32,6 +32,7 @@ dependencies:
   - pyyaml>=6,<7          # config.yaml im RunManager (yaml.safe_dump / safe_load)
   - pytorch>=2.6,<3
   - biopython>=1.83,<2
+  - python-igraph>=0.11,<2   # Force-Layout der Clustergraphen (ClusterGraphPlot)
 
 
   # ---------- PyTorch ----------

@@ -307,3 +307,170 @@ class Data_coordinator(Dataset):
         else:
             return x.cpu()
 
+
+
+class ClusterGraphPlot():
+    """Zeichnet die Cluster eines ClusterSplitter als Graph."""
+
+    def __init__(self, cs: ClusterSplitter, seed: int = 0, seitenverhaeltnis: float = 1.5):
+        """cs: ClusterSplitter mit Paaren und IDs. seed: fuer reproduzierbare Layouts."""
+        self.cs = cs
+        self.seed = seed
+        self.seitenverhaeltnis = seitenverhaeltnis # Breite / Hoehe der gepackten Gesamtflaeche
+        self.layouts = {} # Cache {(t, nach_split): (pos, kanten, labels)}, das Layout ist der teure Schritt
+
+    def edges(self, t: float) -> pd.DataFrame:
+        """Ungerichtete Kanten mit ident >= t als Indexpaare (a, b, ident)."""
+        k = self.cs.pairs[self.cs.pairs["ident"] >= t]
+        q = k["query"].map(self.cs.id_to_idx).to_numpy()
+        z = k["target"].map(self.cs.id_to_idx).to_numpy()
+        # MMseqs2 liefert a->b und b->a mit unterschiedlichem ident.
+        # Pro Paar gilt das Maximum, analog zu A.maximum(A.T) in build_graph.
+        kanten = pd.DataFrame({
+            "a": np.minimum(q, z),
+            "b": np.maximum(q, z),
+            "ident": k["ident"].to_numpy(),
+        })
+        return kanten.groupby(["a", "b"], as_index=False)["ident"].max()
+
+    def layout(self, t: float, split: np.ndarray | None = None) -> tuple[np.ndarray, pd.DataFrame, np.ndarray]:
+        """Force-Layout je Cluster, Cluster gepackt. Mit split getrennte Bloecke je Set.
+
+        Gibt pos (n, 2), Kanten und Clusterlabels zurueck.
+        """
+        schluessel = (t, split is not None)
+        if schluessel in self.layouts:
+            return self.layouts[schluessel]
+        import random
+        import igraph as ig
+        random.seed(self.seed) # igraph nutzt den Zufallsgenerator von Python
+
+        _, labels = self.cs.cluster(t)
+        kanten = self.edges(t)
+        n = len(labels)
+        sizes = np.bincount(labels) # Knoten pro Cluster
+
+        # Knoten und Kanten nach Cluster gruppieren. Beide Enden einer Kante
+        # liegen per Definition im selben Cluster.
+        knoten_order = np.argsort(labels, kind="stable")
+        knoten_start = np.concatenate([[0], np.cumsum(sizes)])
+        k_label = labels[kanten["a"].to_numpy()]
+        kanten_order = np.argsort(k_label, kind="stable")
+        kanten_start = np.concatenate([[0], np.cumsum(np.bincount(k_label, minlength=len(sizes)))])
+        a_all = kanten["a"].to_numpy()
+        b_all = kanten["b"].to_numpy()
+        w_all = kanten["ident"].to_numpy()
+
+        # 1) Lokales Layout je Cluster, skaliert auf eine Box mit Seite sqrt(Groesse).
+        #    Damit ist die Knotendichte in allen Clustern gleich.
+        lokal = np.zeros((n, 2))
+        lokal_idx = np.empty(n, dtype=np.int64) # globaler Index -> Index im Cluster
+        for c in np.flatnonzero(sizes > 1):
+            knoten = knoten_order[knoten_start[c]:knoten_start[c + 1]]
+            lokal_idx[knoten] = np.arange(len(knoten))
+            ki = kanten_order[kanten_start[c]:kanten_start[c + 1]]
+            g = ig.Graph(n=len(knoten), edges=np.column_stack([lokal_idx[a_all[ki]], lokal_idx[b_all[ki]]]).tolist())
+            xy = np.array(g.layout_fruchterman_reingold(weights=w_all[ki]).coords) # (n_c, 2)
+            xy -= np.median(xy, axis=0)
+            # Normierung auf das 98. Perzentil des Radius. Einzelne Ausreisser
+            # wuerden sonst den Kern stauchen; sie werden auf den Boxrand gezogen.
+            rad = np.linalg.norm(xy, axis=1) # (n_c,)
+            r = max(np.quantile(rad, 0.98), 1e-9)
+            xy *= np.minimum(1.0, r / np.maximum(rad, 1e-9))[:, None]
+            lokal[knoten] = xy / (2 * r) * np.sqrt(len(knoten)) # Radius <= s/2
+
+        # 2) Reihenfolge der Cluster. Ohne split nach Groesse absteigend, mit
+        #    split ein Block je Set, innerhalb des Blocks nach Groesse.
+        if split is None:
+            bloecke = [np.lexsort((np.arange(len(sizes)), -sizes))]
+        else:
+            # Alle Knoten eines Clusters liegen im selben Set, der erste genuegt.
+            cluster_split = split[knoten_order[knoten_start[:-1]]] # (n_cluster,)
+            bloecke = []
+            for name in ("train", "val", "test"):
+                c = np.flatnonzero(cluster_split == name)
+                bloecke.append(c[np.lexsort((c, -sizes[c]))])
+
+        # 3) Packen: Reihen (Shelves), in jeder Reihe Spalten, in denen kleinere
+        #    Cluster uebereinander stapeln. Jeder Block beginnt eine neue Reihe.
+        seite = np.sqrt(sizes)
+        pad = 0.5
+        breite = max(np.sqrt(((seite + pad) ** 2).sum() * self.seitenverhaeltnis), seite.max())
+        zentren = np.zeros((len(sizes), 2))
+        y_reihe = 0.0
+        for block in bloecke:
+            reihe_h = spalte_x = spalte_w = spalte_y = None
+            for c in block:
+                s = seite[c]
+                if reihe_h is None:                                   # erste Reihe des Blocks
+                    reihe_h, spalte_x, spalte_w, spalte_y = s, 0.0, s, 0.0
+                elif spalte_y + s <= reihe_h + 1e-9:                  # passt unter die aktuelle Spalte
+                    pass
+                elif spalte_x + spalte_w + pad + s <= breite:         # neue Spalte in dieser Reihe
+                    spalte_x, spalte_w, spalte_y = spalte_x + spalte_w + pad, s, 0.0
+                else:                                                 # neue Reihe
+                    y_reihe -= reihe_h + pad
+                    reihe_h, spalte_x, spalte_w, spalte_y = s, 0.0, s, 0.0
+                zentren[c] = (spalte_x + s / 2, y_reihe - spalte_y - s / 2)
+                spalte_y += s + pad
+            if reihe_h is not None:
+                y_reihe -= reihe_h + 3 * pad # Luecke zwischen den Bloecken
+
+        pos = lokal + zentren[labels] # (n, 2)
+        self.layouts[schluessel] = (pos, kanten, labels)
+        return pos, kanten, labels
+
+    def plot(self, t: float, split: np.ndarray | None = None, faerben: bool = True,
+             farben: dict[str, str] | None = None, breite_inch: float = 6.3,
+             knoten_groesse: float = 0.6, kanten_breite: float = 0.15,
+             alpha_bereich: tuple[float, float] = (0.02, 0.35)):
+        """Zeichnet den Clustergraph bei Schwelle t.
+
+        Mit split wird je Set ein eigener Block gepackt. faerben = False
+        zeichnet diese Anordnung einfarbig, die Abbildungen bleiben vergleichbar.
+        """
+        import matplotlib.pyplot as plt
+        from matplotlib.collections import LineCollection
+        from matplotlib.lines import Line2D
+
+        if farben is None:
+            # Tol muted aus der Config: gruen, rose, indigo.
+            f = Config().plot_farben
+            farben = {"knoten": f[3], "train": f[3], "val": f[5], "test": f[0]}
+        pos, kanten, labels = self.layout(t, split=split)
+
+        spanne = np.ptp(pos, axis=0) + 2.0 # (2,) Breite, Hoehe in Layout-Einheiten
+        fig, ax = plt.subplots(figsize=(breite_inch, breite_inch * spanne[1] / spanne[0]))
+
+        # Kanten: Transparenz steigt linear mit ident von t bis 1.
+        a, b = kanten["a"].to_numpy(), kanten["b"].to_numpy()
+        segmente = np.stack([pos[a], pos[b]], axis=1) # (E, 2, 2)
+        anteil = (kanten["ident"].to_numpy() - t) / max(1.0 - t, 1e-9)
+        rgba = np.zeros((len(kanten), 4)) # (E, 4)
+        rgba[:, :3] = 0.2
+        rgba[:, 3] = alpha_bereich[0] + (alpha_bereich[1] - alpha_bereich[0]) * np.clip(anteil, 0, 1)
+        ax.add_collection(LineCollection(segmente, colors=rgba, linewidths=kanten_breite,
+                                         rasterized=True, zorder=1))
+
+        if split is None or not faerben:
+            c = farben["knoten"]
+        else:
+            c = pd.Series(split).map(farben).to_numpy()
+        ax.scatter(pos[:, 0], pos[:, 1], s=knoten_groesse, c=c, linewidths=0,
+                   rasterized=True, zorder=2)
+
+        if split is not None and faerben:
+            ax.legend(handles=[Line2D([], [], marker="o", ls="", markersize=4, color=farben[k], label=k)
+                               for k in ("train", "val", "test")],
+                      loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3,
+                      frameon=False, fontsize=8) # unter der Zeichenflaeche, deckt keine Knoten zu
+
+        sizes = np.bincount(labels)
+        ax.set_title(f"ident $\\geq$ {t:.2f}: {len(sizes)} Cluster, "
+                     f"größtes {sizes.max()} Sequenzen, {(sizes == 1).sum()} Singletons",
+                     fontsize=9)
+        ax.set_aspect("equal")
+        ax.autoscale_view()
+        ax.margins(0.01)
+        ax.axis("off")
+        return fig, ax
