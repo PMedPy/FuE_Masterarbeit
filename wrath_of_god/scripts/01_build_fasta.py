@@ -7,8 +7,7 @@ fortlaufenden IDs (AMP_0, AMP_1, ...).
 Wichtig: Die IDs entstehen HIER und nur hier. Alle folgenden Schritte
 referenzieren sie. `write_fasta` vergibt sie positionsbasiert, also ist die
 Reihenfolge der gefilterten Sequenzen Teil der Datendefinition. Jede Aenderung
-am Filter verschiebt die Zuordnung ID -> Sequenz und macht alte Splittabellen
-und Statistiken unbrauchbar -- dann muessen 02 bis 04 ebenfalls neu laufen.
+am Filter verschiebt die Zuordnung ID -> Sequenz.
 
 IN  : data_tracked/torres_train_sequences.csv   (Spalte "sequence", 19.670 Zeilen)
 OUT : data/all19K_unclustered.faa               (19.384 Sequenzen bei pep_min_len = 6)
@@ -42,7 +41,7 @@ if FASTA_PATH.exists() and not FORCE:
 # %% ==2 Laden, filtern, schreiben==
 
 # Rohdaten aus dem Torres-Repo. Duplikate sind keine enthalten (geprueft:
-# 19.670 Zeilen, 19.670 eindeutig), ein drop_duplicates() waere ein No-Op.
+# 19.670 Zeilen, 19.670 eindeutig).
 series = pd.read_csv(DATA_RAW)["sequence"]
 n_vorher = len(series)
 

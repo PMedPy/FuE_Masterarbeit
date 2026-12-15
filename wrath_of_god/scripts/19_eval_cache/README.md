@@ -1,7 +1,6 @@
 # 19 — Score-Cache für den Eval-Lauf warmrechnen
 
-Diese Jobs rechnen **keinen Report**. Sie füllen nur den Evaluator-Cache,
-damit Teil A später aus warmen Caches in Minuten statt in Tagen läuft.
+Diese Jobs rechnen **keinen Report**. Sie füllen nur den Evaluator-Cache.
 
 | Datei | was |
 |---|---|
@@ -12,14 +11,14 @@ damit Teil A später aus warmen Caches in Minuten statt in Tagen läuft.
 | `cache_shuffle.slurm` | Shuffle-Score über den Pool, eine GPU, ~14 h |
 | `cache_macrel_roh.slurm` | Lauf A: Macrel samt Initiator-Methionin, ~15 min |
 
-## Warum das so geschnitten ist
+## Warum der Schnitt?
 
 Der Cache ist **allein über die Sequenz** geschlüsselt, eine Datei je
 `scorer.fingerprint`. Daraus folgt dreierlei:
 
 Das Warmrechnen braucht **keine Set-Namen und kein Spaltenschema** — nur
 die Vereinigungsmenge aller Sequenzen. Es ist damit vom offenen
-Set-Renaming und von allen Teil-A-Entscheidungen entkoppelt.
+Set-Renaming.
 
 Eine Sequenz, die in mehreren Sätzen steht, wird **einmal** gerechnet.
 Über die sieben Sätze sind das 209 343 kanonische Sequenzen, dedupliziert
@@ -47,20 +46,6 @@ squeue -u $USER
 tail -F slurm_logs/fue-cpu_*_1.out      # Array: %A_%a, hier Task 1 = amplify
 ```
 
-## Erwartete Laufzeit
-
-Aus Job 6836, gemessen auf Euryale mit 3,6 GHz:
-
-| Werkzeug | je Sequenz | 207 740 Sequenzen |
-|---|---|---|
-| macrel | unter der Messgrenze | ~5 min |
-| amplify | 142,7 ms | ~8,2 h |
-| hemopi | 139,8 ms | ~8,1 h |
-| antibp3 | **noch nicht gemessen** | — |
-
-Als Array ist die Wandzeit die des langsamsten Tasks, also gut 8 h statt
-der 25 h, die ein serieller Lauf bräuchte. Auf einem Knoten mit 2,2 GHz
-dauert einkerniger Code rund das 1,6-Fache; `--time 16:00:00` deckt das ab.
 
 ## Was im ersten Durchgang schiefging (Jobs 6838/6839, 04.12.)
 
@@ -86,8 +71,3 @@ rechnet je Sequenz `n_perm + 1` Perplexitäten, bei `n_perm = 50` also das
 Einundfünfzigfache von `esm2_pppl`. Das ist eine eigene Größenordnung und
 braucht erst eine Messung, dann einen eigenen Job.
 
-`esm2_pppl` fängt bei null an: im Cache liegt `esm2_t6_8M_UR50D`, gerechnet
-wird mit `esm2_t30_150M_UR50D`, und der Modellname steckt im Fingerabdruck.
-
-AniaScorer fehlt, solange die `panel_ania_preds_*.csv` nicht da sind. Er
-rechnet ohnehin nichts, sondern liest nur — er braucht keinen Job.

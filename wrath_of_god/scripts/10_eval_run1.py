@@ -73,9 +73,6 @@ FILTER_BEDARF: dict[str, tuple[str | None, str | None]] = {
 
 def git_stand(projekt: Path) -> dict:
     """Code-Stand dieses Laufs.
-
-    "dirty" ist der wichtige Teil: Mit uneingecheckten Aenderungen zeigt der
-    Hash auf einen Stand, der so nie gelaufen ist.
     """
     def lauf(*args: str) -> str:
         return subprocess.run(
@@ -95,10 +92,7 @@ def git_stand(projekt: Path) -> dict:
 
 def lade_set(pfad: Path, name: str, limit: int | None, seed: int) -> SequenceSet:
     """CSV oder FASTA -> SequenceSet.
-
-    --limit zieht eine ZUFALLSSTICHPROBE, nicht die ersten N: Die Reihenfolge
-    einer Generierungsdatei ist nicht zufaellig, und head(N) verzerrt jede
-    daraus geschaetzte Rate.
+    Mit Zufallstichprobe
     """
     pfad = Path(pfad)
     if pfad.suffix.lower() in (".fasta", ".faa", ".fa"):
@@ -144,9 +138,6 @@ def pruefe_abhaengigkeiten(filters: list[Filter], scorer_namen: list[str]) -> No
 def baue_filter(cfg: Config) -> list[Filter]:
     """Torres' Kriterien (1)-(3), in seiner Reihenfolge.
 
-    MIC zuerst, weil billig und drastisch: aus 50.000 werden einige hundert.
-    Diversitaet zuletzt, weil All-gegen-All quadratisch ist und auf 50.000
-    Kandidaten unbezahlbar waere.
     """
     return [
         MICFilter.from_config(cfg),
@@ -207,8 +198,6 @@ def main(argv: list[str] | None = None) -> int:
     pruefe_abhaengigkeiten(filters, scorer_namen)
 
     # ---- 4. Lauf-Ordner, Config SOFORT schreiben ------------------------
-    # Ein abgebrochener Lauf ohne config.yaml ist nicht rekonstruierbar --
-    # und genau die brechen ab.
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg.to_yaml(out_dir / "config.yaml")
@@ -223,8 +212,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"train {len(train.data)} | generiert {len(generiert.data)}")
 
     # ---- 6. Laenge zuerst ------------------------------------------------
-    # APEX ueberspringt Sequenzen ueber 50 Residuen STILL. Besser vorher
-    # wegfiltern als sie als NaN durch die Auswertung schleppen.
     if not args.no_length_filter:
         generiert = LengthFilter.from_config(cfg).apply(generiert)
 

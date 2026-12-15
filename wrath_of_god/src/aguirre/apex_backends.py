@@ -1,7 +1,6 @@
 """apex_backends.py -- Backends fuer den APEXScorer.
 
-Trennt den Scorer-Vertrag (DataFrame mit festen Spalten) von der Frage,
-WOHER die MIC-Vorhersagen kommen. Alles APEX-Spezifische sitzt hier und in
+Alles APEX-Spezifische sitzt hier und in
 apex_net.py; evaluation.py importiert nur APEXBackend fuer den Type-Hint.
 
     APEXBackend         abstrakte Schnittstelle
@@ -27,8 +26,6 @@ from aguirre.apex_net import (
     predict_mic,
 )
 
-# Reihenfolge exakt wie pathogen_list in APEX_predict.py -- nicht umsortieren,
-# sie bestimmt die Spaltenzuordnung der Modellausgabe.
 PATHOGEN_LIST: list[str] = [
     "A. baumannii ATCC 19606",
     "E. coli ATCC 11775",
@@ -41,11 +38,11 @@ PATHOGEN_LIST: list[str] = [
     "S. aureus (ATCC BAA-1556) - MRSA",
     "vancomycin-resistant E. faecalis ATCC 700802",
     "vancomycin-resistant E. faecium ATCC 700221",
-]
+] #Bestimmt spaeter die Spaltenreihenfolge
 
 
 class APEXBackend(ABC):
-    """Die EINZIGE Stelle im Projekt, die APEX kennt.
+    """Die einzige Stelle im Projekt, die APEX kennt.
 
     Attributes:
         strains: Namen der Pathogenstaemme in der Spaltenreihenfolge von
@@ -70,11 +67,8 @@ class DummyAPEXBackend(APEXBackend):
     """Platzhalter ohne Gewichte -- deterministischer Unsinn.
 
     Zweck: Evaluator, MICFilter und Comparisons bauen und mit pytest testen,
-    ohne das Gewichts-Bundle zu brauchen. Die Werte sind reproduzierbar und
-    liegen im richtigen Bereich, haben aber KEINE biologische Bedeutung.
-
-    Achtung: Ein Durchlauf hiermit prueft nur die Verrohrung (Shapes, Spalten,
-    Reihenfolge), nie die Semantik.
+    ohne das Gewichts-Bundle zu brauchen.
+    Testet nur Code-Verrohrung.
     """
 
     strains = PATHOGEN_LIST
@@ -93,7 +87,7 @@ class DummyAPEXBackend(APEXBackend):
 class ApexNativeBackend(APEXBackend):
     """APEX in-process, auf den portierten Gewichten (siehe apex_net.py).
 
-    Kein Subprocess, kein zweites Env, keine hartcodierte CSV. Sequenzen ueber
+    Sequenzen ueber
     der Laengengrenze bekommen eine NaN-Zeile, statt -- wie im Original --
     still aus der Ausgabe zu verschwinden.
     """
@@ -139,8 +133,7 @@ class ApexNativeBackend(APEXBackend):
         if len(sequences) == 0:
             return out
 
-        # Deduplizieren spart Rechenzeit, der Laengenfilter haelt die harte
-        # APEX-Grenze ein. dict.fromkeys erhaelt die Reihenfolge.
+        
         anfragen = [s for s in dict.fromkeys(sequences) if len(s) <= self.max_len]
         if not anfragen:
             return out

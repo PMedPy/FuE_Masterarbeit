@@ -1,7 +1,7 @@
 """06 -- Trainingslauf.
 
 Sechster Schritt. Laedt die vorberechneten Embeddings, baut Denoiser und
-Trainer und schreibt alles in einen Lauf-Ordner.
+Trainer und schreibt Outputs in einen Lauf-Ordner.
 
 IN  : data/cache/<split>-Set_<modell>_L<max_len>.pt
       data_tracked/standards_<modell>_L<max_len>.csv   (bei standardize)

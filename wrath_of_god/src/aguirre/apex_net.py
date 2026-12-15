@@ -52,8 +52,9 @@ def encode_sequences(
 ) -> np.ndarray:
     """Peptide -> Indexmatrix (len(sequences), max_len), rechts mit 0 gepaddet.
 
-    Achtung: Das APEX-Vokabular hat eine EIGENE Reihenfolge und ist nicht
-    identisch mit cfg.AS_alphabet. Nicht vermischen.
+    Info:
+    Das APEX-Vokabular hat eine EIGENE Reihenfolge und ist nicht
+    identisch mit cfg.AS_alphabet.
     """
     X = np.zeros((len(sequences), max_len), dtype=np.int64)
     erlaubt = set(APEX_AMINO_ACIDS)
@@ -213,8 +214,7 @@ def export_state_dicts(repo_path: Path, out_path: Path) -> Path:
     if not pfade:
         raise FileNotFoundError(f"Keine Modelle unter {repo_path}")
 
-    # Das APEX-Repo hat ein utils.py im Wurzelverzeichnis. Dauerhaft in
-    # sys.path waere es ein Schattenimport-Risiko -- daher nur so lange
+    # Das APEX-Repo hat ein utils.py im Wurzelverzeichnis.  Nur so lange
     # drin, wie das Entpickeln es braucht.
     sys.path.insert(0, str(repo_path))          # AMP_model muss importierbar sein
     try:

@@ -3,12 +3,7 @@
 Zweiter Schritt. Sucht jede Sequenz gegen jede andere und schreibt die Treffer
 als .m8-Tabelle. Daraus entsteht eine schlanke Paarliste, die nur Paare
 oberhalb des unteren Identitaets-Thresholds behaelt -- das spart in 03
-Rechenzeit und Speicher, ohne das Ergebnis zu veraendern (Paare unterhalb
-koennen bei keinem hoeheren Threshold mehr eine Kante bilden).
-
-Braucht das externe Binary "mmseqs". Das steht bewusst NICHT in der
-environment.yml: die Conda-Variante zieht llvm-openmp mit, das mit dem libomp
-aus PyTorch kollidiert (OMP Error #15). Siehe Kommentar in der environment.yml.
+Rechenzeit und Speicher.
 
 IN  : data/all19K_unclustered.faa
 OUT : data/all19K_hits.m8        (~1,0 GB -- nicht im Git)
@@ -16,11 +11,9 @@ OUT : data/all19K_hits.m8        (~1,0 GB -- nicht im Git)
 
 Parameter: in Zelle 2 explizit gesetzt statt als Default in data.py versteckt.
            Sie bestimmen, welche Sequenzen als aehnlich gelten, und damit den
-           gesamten Split -- sie gehoeren in den Methodenteil.
+           gesamten Split.
            Plus lower_seq2_threshold (Config) als Vorfilter der Paare.
-
-Laufzeit: etwa 20 Minuten, Ausgabe rund 1 GB. Der Idempotenz-Schutz steht
-deshalb VOR dem Suchlauf, nicht danach.
+           
 """
 
 # %% ==0 Importe==
@@ -43,8 +36,7 @@ PARQUET_PATH = DATA_DIR / "pairs_slim.parquet"
 
 FORCE = False   # True: m8 und Parquet neu bauen (~20 min, ~1 GB)
 
-# Binary pruefen, bevor irgendetwas gerechnet wird: sonst laeuft das Skript an
-# und scheitert erst im subprocess mit einer unverstaendlichen Meldung.
+# Binary pruefen, bevor gerechnet wird.
 if shutil.which("mmseqs") is None:
     sys.exit(
         "mmseqs nicht gefunden. Installation (bewusst nicht in environment.yml,\n"
@@ -68,8 +60,7 @@ MMSEQS_PARAMS = dict(
     coverage_rate    = 0.5,     # -c  Mindestabdeckung des Alignments
 )
 
-# Deaktiviert zwei Heuristiken, die bei sehr kurzen Sequenzen Treffer verwerfen,
-# die wir behalten wollen.
+# Deaktiviert zwei Heuristiken, die bei sehr kurzen Sequenzen Treffer verwerfen, die wir behalten wollen.
 EXTRA_ARGS = ["--comp-bias-corr", "0", "--min-ungapped-score", "0"]
 
 if M8_PATH.exists() and not FORCE:
@@ -102,16 +93,15 @@ M8 = pd.read_csv(
     dtype   = {"fident": "float32", "qcov": "float32", "tcov": "float32"},
 )
 
-# Jede Sequenz trifft sich selbst -> genau eine Selbstreferenz pro Sequenz.
-# Ihre Anzahl muss also der Sequenzzahl entsprechen: eine billige
-# Integritaetspruefung der .m8.
+
+# Integritätsprüfung der m8.datei: Jede Sequenz refenziert sich selbst
 hits = M8[M8["query"] != M8["target"]].copy()
 n_selbst = M8.shape[0] - hits.shape[0]
 print(f"{n_selbst} Selbsttreffer entfernt (= Sequenzzahl), {hits.shape[0]} echte Paare uebrig")
 
-# Identitaet = Sequenzidentitaet im Alignment x Abdeckung der schlechter
-# abgedeckten Seite. fident allein genuegt nicht: ein 5-Residuen-Fragment kann
-# zu 100 % identisch sein und trotzdem kaum etwas ueber die ganze Sequenz
+# Identitaet = Sequenzidentitaet im Alignment x Abdeckung der schlechter abgedeckten Seite. 
+# fident allein genuegt nicht: ein 5-Residuen-Fragment kann zu 100 % identisch sein 
+# und trotzdem kaum etwas ueber die ganze Sequenz
 # aussagen. max(qcov, tcov) straft solche Teiltreffer ab.
 hits["ident"] = hits["fident"] * hits[["qcov", "tcov"]].max(axis=1)
 

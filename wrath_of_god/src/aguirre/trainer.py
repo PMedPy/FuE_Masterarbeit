@@ -1,7 +1,7 @@
 """Abschnitt 6 -- Training, Validierung, Checkpoints.
 
-Komposition, keine Vererbung: der Trainer BEKOMMT Modell, Dataloader,
-Optimizer, Config -- er erbt von niemandem.
+Der Trainer bekommt Modell, Dataloader,
+Optimizer, Config und erbt von keinem anderen Modul.
 
 Verantwortlichkeiten:
     fit()              Epochenschleife
@@ -11,18 +11,15 @@ Verantwortlichkeiten:
     load_checkpoint()  Lauf fortsetzen
 
 EMA (ema_pytorch): ein zweiter, langsam nachziehender Gewichtssatz. Generiert
-wird AUS DEM EMA-MODELL, nicht aus den rohen Gewichten -- siehe generate.py
-bei Torres. Daran denken, sonst sind deine Samples schlechter als sie sein
-muessten.
+wird aus dem EMA-Model, nicht aus den rohen Gewichten -- siehe generate.py
+bei Torres. 
 
 RunManager-Rolle: pro Lauf ein Ordner runs/<datum>_<name>/ mit
     config.yaml       die exakte Config dieses Laufs
     metrics.csv       Loss pro Epoche
     checkpoint_*.pt   Gewichte
     plots/
-Dadurch ist "Modelle vergleichen" spaeter nur ein Skript, das ueber runs/*
-iteriert. Ohne config.yaml weisst du nach drei Laeufen nicht mehr, welche
-Learning Rate im besten drin war.
+
 """
 
 import copy
@@ -46,10 +43,11 @@ from aguirre.helpers import Akkumulator, _yaml_safe, masker
 
 """Abschnitt 7 -- Laufverwaltung.
 
-Der RunManager kennt nur das DATEISYSTEM: Ordner, Pfade, Namen, torch.save
+Der RunManager kennt nur das Dateisystem: Ordner, Pfade, Namen, torch.save
 und torch.load. Er kennt kein Training, keinen Optimizer, keine EMA.
-Der Trainer entscheidet, WANN gespeichert wird und WAS im Dict steht --
-der RunManager legt es an einen reproduzierbaren Pfad.
+Der Trainer entscheidet, wann gespeichert wird und was im Dict zur Dokumentation landet. 
+Der RunManager legt das ganze an einem reproduzierbaren Pfad
+
 
 Ordnerlayout eines Laufs:
     runs/train_<name>_<datum>/
@@ -62,13 +60,13 @@ Ordnerlayout eines Laufs:
 
 Vertrag fuer das state-Dict (der Trainer baut es, nicht der RunManager):
     "model"      Model.state_dict()
-    "ema"        EMA_Model.state_dict() -- PFLICHT, gesampelt wird aus der EMA
+    "ema"        EMA_Model.state_dict() -- gesampelt wird aus der EMA
     "opt"        optimizer.state_dict() -- nur im Checkpoint, nicht in final
     "sched"      scheduler.state_dict() oder None
-    "epoch"      int, die zuletzt ABGESCHLOSSENE Epoche
+    "epoch"      int, die zuletzt abgeschlossene Epoche
                  -> fortgesetzt wird bei epoch + 1
     "best_val"   float
-    "cfg"        dataclasses.asdict(cfg) -- ein einfaches Dict, KEINE Klasse.
+    "cfg"        dataclasses.asdict(cfg) -- ein einfaches Dict, keine Klasse.
                  torch.load nutzt seit PyTorch 2.6 weights_only=True und
                  kann eigene Klassen und Path-Objekte nicht entpacken.
 """
@@ -89,7 +87,7 @@ class RunManager:
         Args:
             cfg: Config dieses Laufs.
             run_name: Kurzer Name fuer den Ordner. None -> nur Zeitstempel.
-            run_name ist also nicht plficht
+            run_name ist nicht plficht.
         """
         self.cfg = cfg
         self.cfg_dict = asdict(cfg) #Config im Dicitonairy Format
@@ -102,8 +100,8 @@ class RunManager:
 
         base = RUNS_DIR / foldername
 
-        # mkdir(exist_ok=False) ist atomar -- zwei gleichzeitig startende
-        # Cluster-Jobs mit demselben Zeitstempel koennen nicht beide gewinnen.
+        # mkdir(exist_ok=False) ist atomar. Immer eindeutiger Clusterjob.
+        # Mehrere Clusterjobs würden sich überschreiben.
         i = 1
         while True: #Schleife wird solange ausgeführt, bis es ein break gibt
             run_dir = base if i == 1 else base.parent / f"{base.name}_{i}" # i wurde um 1 erhöht und daher gilt letzeres
@@ -119,14 +117,13 @@ class RunManager:
 
         self.run_dir = run_dir
 
-        # mkdir() gibt None zurueck -- Pfad zuerst binden, dann anlegen
+        # mkdir() gibt None zurueck 
         self.ckpt_dir = self.run_dir / "checkpoints"
         self.metrics_dir = self.run_dir / "metrics"
         self.ckpt_dir.mkdir(parents=True, exist_ok=True)
         self.metrics_dir.mkdir(parents=True, exist_ok=True)
 
-        # Config SOFORT schreiben: ein abgebrochener Lauf ohne config.yaml
-        # ist nicht rekonstruierbar, und genau die brechen ab.
+        # conifg.yaml fuer abgebrochenen Lauf.
         self.config_path = self.run_dir / "config.yaml" 
         with open(self.config_path, "w", encoding="utf-8") as f: # SChreiben in den config part
             yaml.safe_dump(
@@ -142,14 +139,14 @@ class RunManager:
         """torch.save ueber eine .tmp-Datei, dann atomar ersetzen.
 
         Path.replace ist auf demselben Dateisystem atomar: stirbt der Job
-        mitten im Schreiben, bleibt die alte, gueltige Datei unversehrt.
+        mitten im Schreiben, bleibt die alte/aktuelle, gueltige Datei unversehrt.
         """
         tmp = path.parent / (path.name + ".tmp")
         try:
             torch.save(obj, tmp)
             tmp.replace(path)
         except Exception:
-            tmp.unlink(missing_ok=True)   # keine Leiche hinterlassen
+            tmp.unlink(missing_ok=True)   # kein unvollständige Objekte hinterlassen
             raise
         return path
 
@@ -167,8 +164,6 @@ class RunManager:
     def load_config(run_dir: str | Path) -> Config:
         """config.yaml eines Laufs als Config-Objekt.
 
-        Hinweis: YAML kennt keine Tupel -- adam_betas kommt als Liste
-        zurueck. Fuer torch.optim.Adam ist das unerheblich.
         """
         with open(Path(run_dir) / "config.yaml", encoding="utf-8") as f:
             d = yaml.safe_load(f)
@@ -180,7 +175,7 @@ class RunManager:
         """state-Dict nach checkpoints/checkpoint_<tag>.pt schreiben.
 
         Args:
-            state: siehe Vertrag im Modul-Docstring. Nur einfache Typen --
+            state:  Nur einfache Typen --
                 Tensoren, Zahlen, Strings, Listen, Dicts.
             tag: "last", "best" oder z.B. "epoch_042".
 
@@ -196,15 +191,13 @@ class RunManager:
 
         Args:
             tag: "last", "best" oder z.B. "epoch_042".
-            map_location: "cpu" ist der sichere Default -- ein auf CUDA
-                gespeicherter Checkpoint laesst sich sonst auf einem Rechner
-                ohne GPU nicht oeffnen. optimizer.load_state_dict schiebt
-                die Momente ohnehin dorthin, wo die Parameter liegen.
+            map_location: "cpu" ist der  Default. 
+            optimizer.load_state_dict schiebt
+            die Momente  dorthin, wo die Parameter liegen.
 
         Returns:
             Das state-Dict, unveraendert. Das Zurueckspielen in Modell,
-            Optimizer und EMA macht der Trainer -- der RunManager weiss
-            nicht, was ein Modell ist.
+            Optimizer und EMA macht der Trainer.
         """
         path = self.ckpt_dir / f"checkpoint_{tag}.pt"
 
@@ -227,9 +220,8 @@ class RunManager:
     def save_run(self, state: dict) -> Path:
         """Fertiges Artefakt nach final.pt schreiben.
 
-        Enthaelt bewusst NICHT den Optimizer- und Scheduler-State: zum
-        Sampeln braucht man beides nie, und Adams zwei Momente machen die
-        Datei etwa dreimal so gross.
+        Enthaelt bewusst nicht den Optimizer- und Scheduler-State, um
+        unnoetigen Speicher durch Adam-Momente zu sparen (werden nicht beim Samplen gebraucht)
 
         Args:
             state: dasselbe Dict wie fuer save_checkpoint. Gefiltert wird
@@ -246,8 +238,7 @@ class RunManager:
     def load_run(run_dir: str | Path, map_location="cpu") -> dict:
         """Fertigen Lauf laden, ohne einen RunManager zu bauen.
 
-        Statisch, weil das Laden eines alten Laufs keinen neuen Ordner
-        anlegen soll.
+        Statisch, da das Laden eines alten Laufs keinen Ordner anlegt. 
 
         Returns:
             Dict mit model, ema, epoch, best_val, cfg. Das Modell baut der
@@ -437,8 +428,10 @@ class Trainer():
                 token_loss_akk.update(value=tok_loss.item(), n=B)
 
             loss.backward()
-            # Clipping bei cfg.max_grad_norm, angepasst an die lucidrains-Linie,
-            # auf der ampdiffusion.py aufsetzt (Default dort 1.0).
+            # Clipping bei cfg.max_grad_norm, angepasst an die lucidrains-Linie, 
+            # (https://github.com/lucidrains/denoising-diffusion-pytorch)
+            # auf der ampdiffusion.py aufsetzt 
+            # (Default dort 1.0, siehe Repository von Torres et al: https://github.com/programmablebio/amp-diffusion).
             nn.utils.clip_grad_norm_(self.Model.parameters(), self.cfg.max_grad_norm) # Stabilitaet, da Batches schnell den Gradienten verändern können und zu Trainingsinstabilitaeten führen koennen
             # Es wird die aktuelle Gradientennorm mit der vorgesehenen maximalen verglichen und gekappt, falls nötig
             self.optimizer.step()
@@ -531,7 +524,7 @@ class Trainer():
         """state-Dict nach dem Vertrag des RunManagers.
 
         Args:
-            epoch: die zuletzt ABGESCHLOSSENE Epoche; fortgesetzt wird bei epoch + 1.
+            epoch: die zuletzt abgeschlossene Epoche; fortgesetzt wird bei epoch + 1.
         """
         return {
             "model": self.Model.state_dict(),

@@ -4,7 +4,7 @@ Speist `max_ident_bekannt` im Panel: "aehnelt dieses generierte Peptid
 irgendeinem bekannten AMP?" Das ist die weitere Frage als `max_ident_train`,
 die nur gegen unseren eigenen Trainingssplit prueft.
 
-Vier Quellen, alle schon lokal:
+Vier Quellen:
 
     DBAASP        Listencache, alle Seiten        20 178 eindeutig von 25 542
     DRAMP general dramp_novelty.csv               11 485
@@ -14,20 +14,18 @@ Vier Quellen, alle schon lokal:
 Der Patentsatz ist nachtraeglich dazugekommen, und zwar nicht aus
 Vollstaendigkeitsdrang: ohne ihn deckt die Referenz nur 53,3 % von Torres'
 19 670 Trainingssequenzen ab, mit ihm 99,6 %. Torres hat die vollen
-DRAMP-Downloads benutzt. Eine Referenz ohne Patente wuerde die Neuheit
-generierter Peptide systematisch ueberschaetzen -- und das ist die Richtung,
-in die man bei einer Neuheitsaussage gerade nicht irren will.
+DRAMP-Downloads benutzt. Eine Referenz ohne Patente koennte die Neuheit
+generierter Peptide systematisch ueberschaetzen.
 
 Aus DBAASP wird bewusst der LISTENcache genommen, nicht der Detailcache: fuer
 Details wurden nur die 4 560 Peptide der drei Zielspezies geholt. Eine
-Novelty-Referenz soll aber vollstaendig sein -- ein generiertes Peptid, das
-einem AMP ohne gemessene MIC gleicht, ist genauso wenig neu.
+Novelty-Referenz soll aber vollstaendig sein.
 
 Nicht gefiltert wird nach Modifikationen, Laenge oder kanonischen Zeichen.
 Alles wird grossgeschrieben, weil MMseqs2 Gross- und Kleinschreibung nicht
 unterscheidet -- damit fallen D-Aminosaeuren (klein geschrieben in DBAASP) mit
 ihren L-Varianten zusammen, was hier richtig ist: dieselbe Sequenz ist
-dieselbe Sequenz.
+stereochemisch Unabhängig.
 """
 
 from __future__ import annotations
@@ -66,8 +64,7 @@ def baue_novelty_referenz(
     Args:
         mit_patent: DRAMP-Patentsequenzen einbeziehen. Default True, siehe
             Modul-Docstring. Auf False nur fuer den Vergleich "wie saehe die
-            Neuheit ohne Patente aus" -- dann aber eine andere out_csv
-            angeben, sonst wird die gute Referenz ueberschrieben.
+            Neuheit ohne Patente aus"
 
     Returns:
         DataFrame mit id, sequence, sequence_length, quellen, n_quellen.
@@ -152,23 +149,15 @@ def baue_real_amps_test(
     real_amps_test = Torres-Testsplit + amps_bekannt ohne alles, was in den
     ausgeschlossenen Splits steht. Dedupliziert wird EXAKT, nicht ueber
     Aehnlichkeit -- so hat Torres es bei seinen generierten Sequenzen auch
-    gemacht. Nahe Verwandte des Trainingssets bleiben also drin; wie viel
+    gemacht (Siehe Repository von Torres et al | https://github.com/programmablebio/amp-diffusion). 
+    Nahe Verwandte des Trainingssets bleiben also drin; wie viel
     Restverwandtschaft das ist, zeigt `max_ident_train` auf genau diesem Set.
 
-    `val` ist per Default mit ausgeschlossen: es hat nie Gradienten erzeugt,
-    aber ueber den Validation-Loss die Modellauswahl mitbestimmt. Als Decke
-    "nie gesehen" waere es damit nicht sauber.
+    `val` ist per Default mit ausgeschlossen.
 
     Die Spalte `kanonisch` markiert Sequenzen aus den 20 proteinogenen
-    Aminosaeuren. Geloescht wird nichts -- die Datei bleibt vollstaendig --,
-    aber das Panel bewertet nur `kanonisch == True`. Grund: die generierten
+    Aminosaeuren. Das Panel bewertet nur `kanonisch == True`. Grund: die generierten
     Mengen sind zu 100 % kanonisch, die Decke ohne Filter zu rund 80 %.
-    Beides mit denselben Tools zu messen und als Vergleich auszugeben, waere
-    zweierlei Messung. Dazu kaeme, dass ein Tool auf einer Sequenz NaN liefert
-    und das naechste nicht -- dann rechnet die Vote-Aggregation je Tool auf
-    einer anderen Teilmenge, und Cohens Kappa misst teils Abwesenheit statt
-    Uneinigkeit. Und die Fehlerrichtung waere die unguenstige: unplausible
-    Werte auf der Decke ziehen sie nach unten, das Modell saehe besser aus.
 
     Returns:
         DataFrame mit id, sequence, sequence_length, kanonisch, herkunft,

@@ -6,15 +6,9 @@ enthaelt (geprueft 2026-11-24):
     Stufe 1  /peptides?limit=&offset=   -> Metadaten, 25 542 Eintraege
     Stufe 2  /peptides/<id>             -> Details inkl. targetActivities
 
-Zwischen den Stufen wird gefiltert: complexity, Terminus-Modifikationen und
-sequenceLength stehen schon in Stufe 1, also muss Stufe 2 nur fuer die
-Ueberlebenden laufen. Zusaetzlich kann Stufe 1 serverseitig auf Zielspezies
-eingeschraenkt werden (siehe ZIELSPEZIES) -- das ist der groesste Hebel, weil
+Stufe 1 serverseitig auf Zielspezies eingeschraenkt werden 
+(siehe ZIELSPEZIES) -- interessant, da
 Stufe 2 ein Request pro Peptid kostet.
-
-Dieses Modul laedt und urteilt nicht. Das Parsen von Einheiten, zensierten
-Werten (">128") und verschachtelten monomers-Arrays wird mehrfach scheitern,
-und kein Fehlschlag darf einen neuen Download kosten.
 """
 
 from __future__ import annotations
@@ -35,8 +29,7 @@ BASIS_URL = "https://dbaasp.org/peptides"
 DBAASP_DIR = DB_CACHE_DIR / "dbaasp"
 DETAIL_DIR = DBAASP_DIR / "detail"
 
-# Kontaktadresse aus der Umgebung, damit sie nicht im Repo landet:
-#   export AGUIRRE_CONTACT="..."
+
 KONTAKT = os.environ.get("AGUIRRE_CONTACT", "")
 USER_AGENT = f"aguirre-fue/0.1 ({KONTAKT})" if KONTAKT else "aguirre-fue/0.1"
 
@@ -64,9 +57,6 @@ ZIELSPEZIES = (
 def _get(url: str, params: dict | None = None) -> requests.Response:
     """GET mit Retry -- aber nur bei Fehlern, die sich von selbst erledigen.
 
-    Netzfehler und 5xx: nochmal, mit wachsender Wartezeit. Das ist Schluckauf.
-    4xx: sofort durchfallen lassen. Ein 404 oder 400 ist ein Fehler in der
-    Anfrage, den Wiederholen nicht heilt -- es verschleiert ihn nur.
     """
     for versuch in range(1, VERSUCHE + 1):
         try:
@@ -100,9 +90,6 @@ def _get(url: str, params: dict | None = None) -> requests.Response:
 
 def _schreibe_roh(pfad: Path, inhalt: bytes) -> None:
     """Antwort-Bytes UNVERAENDERT ablegen.
-
-    Nicht json.dumps auf das geparste dict: re-serialisiertes JSON ist nicht
-    mehr dieselbe Datei, und der Fetcher soll konservieren statt urteilen.
     """
     pfad.parent.mkdir(parents=True, exist_ok=True)
     pfad.write_bytes(inhalt)
@@ -170,18 +157,13 @@ def hole_liste(
     Eine Datei pro Seite unter DBAASP_DIR/<unterordner>/offset_<offset>.json.
     Damit ist Fortsetzen trivial: eine fehlende Datei ist eine fehlende Seite.
 
-    Die Gesamtzahl steht IN der Antwort, ist also erst nach dem ersten Abruf
-    bekannt -- die Schleife laesst sich nicht vorher planen.
-
     Args:
         limit: Eintraege pro Seite. Liefert der Server weniger als
             angefordert, wird gewarnt: dann kappt er still.
         pause_s: Pause zwischen echten Abrufen, nicht beim Cache-Treffer.
         neu: True laedt auch vorhandene Seiten neu.
         zusatz: Zusaetzliche Query-Parameter (Filter).
-        unterordner: Eigener Cache-Ordner pro Abfrage. WICHTIG: bei einer
-            gefilterten Abfrage einen anderen Namen als "liste" waehlen, sonst
-            mischen sich zwei verschiedene Ergebnismengen in einem Ordner.
+        unterordner: Eigener Cache-Ordner pro Abfrage.
 
     Returns:
         totalCount laut Server fuer diese Abfrage.
@@ -240,9 +222,7 @@ def hole_liste(
 def lade_liste(unterordner: str = "liste") -> pd.DataFrame:
     """Liest die gecachten Listenseiten und gibt die Metadatentabelle.
 
-    Vollstaendigkeit wird an EINDEUTIGEN ids geprueft, nicht an Seitenzahlen:
-    ist die Serversortierung nicht stabil, kann ein Eintrag zweimal kommen und
-    ein anderer nie. "128 Seiten x 200" beweist dann nichts.
+    Vollstaendigkeit wird an EINDEUTIGEN ids geprueft.
     """
     verzeichnis = DBAASP_DIR / unterordner
     dateien = sorted(verzeichnis.glob("offset_*.json"))
@@ -277,9 +257,8 @@ def hole_spezies_listen(
 ) -> pd.DataFrame:
     """Je Zielspezies eine gefilterte Liste holen und die ids vereinigen.
 
-    Spart in Stufe 2 den Grossteil der Requests: nur Peptide, die gegen eine
-    der relevanten Spezies getestet wurden, brauchen ueberhaupt einen
-    Detailabruf.
+    Nur Peptide, die gegen eine der relevanten Spezies getestet wurden, 
+    brauchen ueberhaupt einen Detailabruf.
 
     Jede Spezies bekommt ihren eigenen Cache-Unterordner, damit die
     Ergebnismengen getrennt bleiben und einzeln nachgeholt werden koennen.
@@ -322,10 +301,7 @@ def hole_spezies_listen(
 
 def _terminus_maske(spalte: pd.Series, erlaubt: Iterable[str | None]) -> pd.Series:
     """Maske fuer erlaubte Terminus-Modifikationen.
-
-    None in der Erlaubnisliste meint "unmodifiziert", und das steht in der
-    Spalte als NaN. Pandas-Falle: Series.isin([None]) trifft NaN NICHT --
-    die beiden muessen getrennt geprueft und verodert werden.
+    None -> "unmodifiziert". In der Spalte als "NaN".
     """
     erlaubt = list(erlaubt)
     maske = spalte.isin([w for w in erlaubt if w is not None])
@@ -351,24 +327,21 @@ def filtere_kandidaten(
     Begruendung der Voreinstellungen:
 
     nur_monomere
-        Multimere und Multi-Peptide haben mehrere Ketten; APEX und ANIA sehen
-        eine Sequenz. 675 von 25 542 Eintraegen.
+        Multimere und Multi-Peptide haben mehrere Ketten.
 
     erlaubte_c_termini
         C-terminale Amidierung (AMD) betrifft rund 11 400 Eintraege, also 44 %.
-        Sie wird NICHT verworfen, sondern bleibt als Schichtungsvariable
+        Sie wird nicht verworfen, sondern bleibt als Schichtungsvariable
         erhalten: APEX und ANIA sehen die Modifikation nicht, waren aber selbst
-        auf DBAASP-Daten mit genau dieser Modifikation trainiert. Ob ihr Fehler
-        bei amidierten Peptiden groesser ist, ist eine Frage an die Daten --
-        nicht etwas, das man vorher wegfiltert. Exotische Modifikationen (PEA,
-        EN, PUT, je rund 36 Eintraege) fliegen raus.
+        auf DBAASP-Daten mit genau dieser Modifikation trainiert.
+        Exotische Modifikationen (PEA, EN, PUT, je rund 36 Eintraege) fliegen raus.
 
     erlaubte_n_termini
         None heisst: nicht filtern. Erst die value_counts ansehen.
 
     min_len / max_len
-        sequenceLength fehlt bei rund 200 Eintraegen und ist bei einigen 0 --
-        beides muss weg. Die Obergrenze 50 entspricht dem Bereich, in dem
+        sequenceLength fehlt bei rund 200 Eintraegen und ist bei einigen 0 
+        Die Obergrenze 50 entspricht dem Bereich, in dem
         Aguirre generiert.
 
     Returns:
@@ -414,13 +387,9 @@ def hole_details(
     """Holt die Detaildatensaetze der uebergebenen ids, eine Datei je id.
 
     DETAIL_DIR/<id>.json. Fortsetzen ueber Dateiexistenz, wie in Stufe 1.
-    Ein 404 auf eine einzelne id bricht den Lauf NICHT ab -- bei
-    zehntausenden Abrufen ist ein fehlender Einzeldatensatz zu erwarten. Er
-    wird gezaehlt und am Ende berichtet.
 
     Laufzeit: pause_s plus Antwortzeit je Peptid. Bei 8 000 ids und 0,3 s sind
-    das rund 40 Minuten, bei 25 000 ids rund zwei Stunden. Deshalb vorher
-    filtern.
+    das rund 40 Minuten, bei 25 000 ids rund zwei Stunden. 
 
     Returns:
         {"geholt": n, "aus_cache": n, "fehlend": n}
@@ -476,7 +445,7 @@ def _nam(v):
 
 
 def _namen(v) -> str:
-    """Verschachtelte Liste zu einem String -- tolerant gegen die Form."""
+    """Verschachtelte Liste zu einem String"""
     if not v:
         return ""
     if isinstance(v, str):
@@ -493,7 +462,7 @@ def _namen(v) -> str:
 
 
 def _zahl(roh: str) -> float | None:
-    """Erste Zahl aus einem String, egal was davor oder dahinter steht."""
+    """Erste Zahl aus einem String"""
     m = _RE_ERSTE_ZAHL.search(roh or "")
     return float(m.group()) if m else None
 
@@ -542,8 +511,7 @@ def mw_aus_sequenz(seq: str | None) -> float | None:
     Nicht-kanonische Buchstaben (B, J, O, U, X, Z) -> None, dort ist das MW aus
     der Sequenz nicht bestimmbar.
 
-    Terminale Modifikationen sind NICHT beruecksichtigt: eine C-terminale
-    Amidierung aendert das MW um -0,98 Da, bei einem 2000er Peptid also 0,05 %
+    Terminale Modifikationen sind NICHT beruecksichtigt
     -- unterhalb jeder Relevanz fuer eine MIC-Umrechnung.
     """
     if not seq:
@@ -572,20 +540,10 @@ def parse_messungen(
 ) -> pd.DataFrame:
     """Flacht die gecachten Detaildatensaetze in eine lange Tabelle auf.
 
-    Eine Zeile pro Messung. Hier wird NICHTS aggregiert und nichts geglaettet:
-    aus dieser Datei sind alle weiteren Auswertungen ableitbar, ohne einen
-    einzigen Request.
+    Eine Zeile pro Messung. 
 
     Einheiten: DBAASP fuehrt in "activity" durchgaengig µg/ml. Geprueft ueber
-    alle 4 560 Peptide -- bei unit=µg/ml ist activity/concentration exakt
-    1,0000 in 18 648 Faellen, bei unit=µM liegt das Verhaeltnis zwischen 0,22
-    und 6,58, also genau MW/1000. Daraus folgt mw_dbaasp je Peptid, und damit
-    mic_um auch fuer Zeilen, die in µg/ml berichtet wurden.
-
-    Zensierung: "activity" verliert sie -- ">200" steht dort als 200.0. Die
-    Spalte zensur haelt sie fest. Wer nur mic_ug_ml liest, bekommt rund 9 200
-    nach unten verfaelschte Werte, und zwar ausgerechnet bei den inaktiven
-    Peptiden.
+    alle 4 560 Peptide.
 
     Args:
         nur_messgroesse: Nur diese activityMeasureGroup behalten. "MIC" ist
@@ -659,10 +617,7 @@ def parse_messungen(
 
     konz_zahl = df["concentration_raw"].map(_zahl)
 
-    # MW aus DBAASPs eigenen Zahlen: bei µM-Zeilen ist
-    # activity/concentration = MW/1000. NUR exakte Werte verwenden -- bei
-    # einem Bereich wie "11-15" nimmt _zahl die 11, activity entspricht aber
-    # der 15, und das Verhaeltnis waere frei erfunden.
+    # MW aus DBAASPs eigenen Zahlen
     sauber = df["zensur"].eq("=") & df["unit_raw"].eq("µM") & konz_zahl.gt(0)
     verhaeltnis = (df["mic_ug_ml"] / konz_zahl).where(sauber) * 1000.0
     df["mw_dbaasp"] = df["peptide_id"].map(
@@ -672,9 +627,7 @@ def parse_messungen(
     df["mw_sequenz"] = df["sequence"].map(mw_aus_sequenz)
     df["mw"] = df["mw_dbaasp"].fillna(df["mw_sequenz"])
 
-    # µM einheitlich aus activity. Nicht aus concentration: sonst stammen
-    # mic_ug_ml und mic_um derselben Zeile aus verschiedenen Quellen und
-    # koennen sich widersprechen.
+    # µM einheitlich aus activity. Nicht aus "concentration"
     df["mic_um"] = df["mic_ug_ml"] * 1000.0 / df["mw"]
 
     df = df.reindex(columns=SPALTEN_REIHENFOLGE)

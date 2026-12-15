@@ -18,8 +18,7 @@ AMINO_ACIDS = cfg.AS_alphabet
 # Baut Padding oder Validmask (tensor B,L) aus Längen (siehe Data_Coordinator)
 def masker(lengths: torch.Tensor, valid_mask: bool = False, pep_max_len: int | None = None):
     """(B,) Längen -> (B, L) bool, True = Padding, bei valid_mask = True ist False = Padding."""
-    # None statt cfg.pep_max_len als Default: ein Default-Argument wird beim
-    # IMPORT ausgewertet und bliebe an den damaligen Wert gebunden.
+    # None statt cfg.pep_max_len als Default
     if pep_max_len is None:
         pep_max_len = cfg.pep_max_len
 
@@ -39,23 +38,16 @@ def masker(lengths: torch.Tensor, valid_mask: bool = False, pep_max_len: int | N
     else: 
         return padding_mask
 
-# _yaml_safe wohnt jetzt in config.py (Config.to_yaml braucht es selbst, und
-# helpers importiert ohnehin aus config -- andersherum waere es ein
-# Zirkelimport). Hier nur weitergereicht, damit bestehende Importe wie
-# "from aguirre.helpers import _yaml_safe" in trainer.py weiter funktionieren.
 
 # Akkumulatoren
 class Akkumulator:
     """Mittelwert ueber viele Batches, ohne Zwischenmittelung.
 
-    Akkumuliert Summe und Anzahl getrennt und teilt genau einmal -- dadurch
-    ist das Ergebnis das echte Gesamtmittel, auch wenn der letzte Batch
-    kleiner ist. Ein Mittel aus Batch-Mittelwerten waere es nicht.
+    Akkumuliert Summe und Anzahl getrennt und teilt einmal -> Berechnung
+    eines echten Gesamtmittels.
 
     Shape-agnostisch: `value` und `n` duerfen Skalare sein (ein Loss) oder
-    Tensoren gleicher Form (z.B. (L,) fuer eine Kurve pro Positionsindex).
-    Skalar und Vektor brauchen dieselbe Klasse, weil Addition und Division
-    elementweise arbeiten.
+    Tensoren gleicher Form (z.B. (L,) 
 
 
     Beispiel (t-Raster):
@@ -133,8 +125,8 @@ class Akkumulator:
 
 #==Architekturrelevante Felder==
 # Lagen bis 2026-11-11 eingerueckt INNERHALB von Akkumulator und griffen dort
-# auf self.cfg zu, das ein Akkumulator nie setzt -- ein Aufruf waere mit
-# AttributeError gestorben. Jetzt als freie Funktion: sie gehoert zum
+# auf self.cfg zu.
+# Jetzt als freie Funktion: sie gehoert zum
 # Checkpoint-Handling (Trainer/RunManager), nicht zur Mittelwertbildung.
 _ARCH_KEYS = (
     "esm_model_name", "embed_dim", "pep_max_len", "n_esm_layers",
@@ -144,6 +136,7 @@ _ARCH_KEYS = (
 
 def check_cfg_kompatibel(cfg_ckpt: dict, cfg_jetzt: Config | None = None) -> None:
     """Bricht ab, wenn der Checkpoint zu einer anderen Architektur gehoert.
+    Sicherheit bei Checkpoint basierten Methoden (Siehe trainer.py)
 
     Args:
         cfg_ckpt: Config-Dict aus dem Checkpoint.
@@ -173,8 +166,9 @@ def standards_path(cfg_in: Config | None = None):
     """Pfad der Standards-CSV.
 
     Konvention aus 04_standardize.py: Modell UND Laengenfilter stehen im
-    Namen, weil 8M-Werte fuer 650M-Embeddings wertlos sind. Der Name wird
-    hier gebaut und nirgends sonst -- load_standards und der Sampler rufen
+    Namen, weil 8M-Werte mit 650M-Embeddings  inkompatibel sind. Der Name wird
+    hier gebaut und nirgends sonst. 
+    load_standards und der Sampler rufen
     diese Funktion.
 
     Args:
@@ -187,10 +181,7 @@ def standards_path(cfg_in: Config | None = None):
 def load_standards(cfg_in: Config | None = None):
     """mean/std pro Embedding-Dimension laden -> Einzige Quelle.
 
-    Der Sampler liest hier. Data_coordinator liest die CSV derzeit noch
-    selbst (data.py, STANDARDS_PATH) -> zwei Lesepfade auf dieselbe Datei,
-    das gehoert zusammengefuehrt. Bis dahin: wer 04_standardize.py neu
-    laufen laesst, aendert beide Pfade gleichzeitig.
+    Der Sampler liest hier.
 
     Args:
         cfg_in: Config. None -> Modul-Default
@@ -231,11 +222,12 @@ def load_standards(cfg_in: Config | None = None):
 def shannons_H(sequences: Sequence[str], alphabet: str | None = None) -> np.ndarray:
     """Shannon-Entropie der Aminosaeureverteilung je Sequenz, in bit.
 
-    H = -sum_a p_a * log2(p_a), p_a = Anteil der AS a IN DIESER Sequenz.
+    H = -sum_a p_a * log2(p_a), p_a = Anteil der AS a in dieser Sequenz.
     0.0 bei nur einer AS, maximal log2(k) bei k gleich haeufigen AS, wobei
     k <= min(Sequenzlaenge, 20). Eine kurze Sequenz kann die 4.32 bit des
-    20er-Alphabets also gar nicht erreichen -- Entropie und Laenge sind
-    nicht unabhaengig, das gehoert bei der Interpretation dazu.
+    20er-Alphabets also gar nicht erreichen 
+    Achtung: Entropie und Laenge sind
+    nicht unabhaengig.
 
     Args:
         sequences: Sequenzen aus Grossbuchstaben des Alphabets.

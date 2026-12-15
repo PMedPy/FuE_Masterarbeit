@@ -3,27 +3,15 @@
 Der Evaluator-Cache ist **allein ueber die Sequenz geschluesselt**, eine
 Datei je `scorer.fingerprint`. Daraus folgt alles Weitere:
 
-  * Set-Namen, Spaltenschema und die Teil-A-Entscheidungen spielen hier
-    keine Rolle. Gebraucht wird nur die Vereinigungsmenge aller Sequenzen.
-    Das Warmrechnen ist damit vom offenen Set-Renaming entkoppelt.
-  * Eine Sequenz, die in mehreren Saetzen steht, wird einmal gerechnet.
-  * VERSCHIEDENE Scorer duerfen parallel laufen: verschiedene
-    Fingerabdruecke, verschiedene Dateien. DERSELBE Scorer darf es NICHT --
-    zwei Prozesse auf einer Cache-Datei verlieren Schreibvorgaenge. Das
-    steht so auch im Docstring des Evaluators, und cache_cpu.slurm haelt
-    sich daran: ein Array-Task je Werkzeug, nie zwei auf demselben.
-
 Nicht-kanonische Sequenzen fliegen VOR dem Bau des SequenceSet raus.
 SequenceSet.__post_init__ prueft das Alphabet und wirft sonst, bevor ein
-subset() ueberhaupt greifen koennte -- derselbe Grund, aus dem
-13_eval_panel.py an der Decke scheitert.
+subset() ueberhaupt greifen koennte.
 
 Zwei Betriebsarten:
 
-    --bestand       Nur nachsehen, nichts rechnen. Liest die vorhandenen
+    --bestand       Liest die vorhandenen
                     Cache-Dateien und meldet je Datei, wie viel vom Pool
-                    schon drinsteht. Laedt kein Modell, dauert Sekunden,
-                    gehoert vor jede Jobeinreichung.
+                    berechnet wurden.
 
     --scorer A B    Die genannten Scorer ueber den Pool laufen lassen.
 
@@ -67,8 +55,7 @@ from aguirre.panel import (
     ShuffleScorer,
 )
 
-# (Pfad, Spalte mit dem Kanonisch-Flag oder None). Die Reihenfolge ist nur
-# fuer die Ausgabe; der Pool wird ohnehin dedupliziert.
+# (Pfad, Spalte mit dem Kanonisch-Flag oder None). 
 SAETZE: dict[str, tuple[Path, str | None]] = {
     "test_amps":     (SPLIT_DIR / "real_amps_test.csv", "kanonisch"),
     "shuffled":      (SPLIT_DIR / "real_amps_test_shuffle.csv", None),
@@ -81,8 +68,7 @@ SAETZE: dict[str, tuple[Path, str | None]] = {
 
 SCORE_CACHE: Path = CACHE_DIR / "scores"
 
-# Welcher Scorer auf welche Hardware gehoert. Nur Dokumentation fuer den
-# Menschen, der die Jobs abschickt -- das Skript selbst zwingt nichts.
+# Dokumentation, welcher Scorer  auf welche Hardware gehört.
 CPU_WERKZEUGE: tuple[str, ...] = ("macrel", "macrel_roh", "amplify", "antibp3", "hemopi")
 GPU_WERKZEUGE: tuple[str, ...] = ("apex", "progen2", "esm2_pppl", "shuffle_esm2")
 OHNE_BESCHLEUNIGER: tuple[str, ...] = ("aa_entropy", "ident_bekannt")
@@ -91,14 +77,12 @@ OHNE_BESCHLEUNIGER: tuple[str, ...] = ("aa_entropy", "ident_bekannt")
 def baue(name: str, cfg: Config) -> Scorer:
     """Scorer-Name -> Instanz.
 
-    Die eingebauten fuenf kommen aus baue_scorer(); die Panel-Scorer und
-    der Shuffle-Dekorator stehen dort nicht und werden hier ergaenzt.
+    Die eingebauten fuenf kommen aus baue_scorer().
+    die Panel-Scorer und
+    der Shuffle-Dekorator werden hier ergaenzt.
     """
     panel: dict[str, Callable[[], Scorer]] = {
         "macrel":  MacrelScorer,
-        # Lauf A ("wie erzeugt"): stellt jeder Sequenz ein M voran, damit
-        # Macrel nach dem Entfernen seines Initiator-Methionins exakt das
-        # Original bewertet -- dieselbe Eingabe wie AMPlify und AntiBP3.
         # Eigene Spalten, eigener Fingerabdruck, eigener Cache.
         "macrel_roh": MacrelRohScorer,
         "amplify": AMPlifyScorer,
@@ -168,12 +152,10 @@ def pool_laden(alphabet: set[str], leise: bool = False) -> list[str]:
 
 
 def bestand(pool: list[str]) -> None:
-    """Vorhandene Cache-Dateien gegen den Pool halten, ohne zu rechnen.
+    """Vorhandene Cache-Dateien gegen den Pool vergleichen
 
-    Bewusst ueber die DATEINAMEN und nicht ueber Scorer-Instanzen: der
-    Dateiname IST der Fingerabdruck, und so laedt diese Auskunft kein
-    einziges Modell. ProGen2 nur zum Nachzaehlen zu instanziieren hiesse,
-    764 Mio. Parameter fuer eine Zahl zu laden.
+    Bewusst ueber die DATEINAMEN und nicht ueber Scorer-Instanzen. Die Auskunft muss
+    so kein einziges Modell laden.
     """
     print(f"\n{'=' * 78}\nBESTAND in {SCORE_CACHE}\n{'=' * 78}")
     if not SCORE_CACHE.is_dir():

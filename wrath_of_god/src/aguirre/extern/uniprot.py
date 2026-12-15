@@ -1,6 +1,6 @@
 """uniprot.py -- der Spezifitaets-Boden aus zytoplasmatischen Nicht-AMPs.
 
-Fragmente aus Proteinen, die sicher keine AMPs sind. Beantwortet im Panel die
+Fragmente aus Proteinen - Sequenzen, Fragmente, keine AMPs. Beantwortet im Panel die
 Frage: ist das Panel spezifisch, oder nennt es alles Proteinartige ein AMP?
 
 Konstruktion nach der ueblichen Praxis fuer AMP-Negativsets (Veltri et al.
@@ -18,11 +18,8 @@ Download (UniProt-Suchfeld, Format FASTA canonical, unkomprimiert, "all"):
     NOT (keyword:antimicrobial) NOT (keyword:antibiotic)
     NOT (keyword:fungicide)
 
-SL-0086 ist Cytoplasm, SL-0243 ist Secreted. Ablegen unter
-data/cache/DBs/uniprot/, unveraendert, und in QUELLEN.md eintragen.
-Den vollen Treffersatz laden, nicht die ersten n -- UniProt liefert in
-Accession-Reihenfolge, und die korreliert mit Organismus und
-Einreichungsjahrzehnt. Die Zufallsauswahl macht dieses Modul mit festem Seed.
+SL-0086 ist Cytoplasm, SL-0243 ist Secreted. 
+Die Zufallsauswahl macht dieses Modul mit festem Seed.
 """
 
 from __future__ import annotations
@@ -48,21 +45,14 @@ def laengen_pool(
 ) -> np.ndarray:
     """Die empirische Laengenverteilung, aus der gezogen wird.
 
-    Quelle ist real_amps_test, also die Decke -- nicht der Trainingssplit.
-    Boden und Decke sollen sich im INHALT unterscheiden, nicht in der Laenge.
+    Quelle ist real_amps_test, also die Decke.
 
     Gezogen wird mit Zuruecklegen aus den TATSAECHLICHEN Laengen, nicht aus
-    einer angepassten Verteilung. Eine Normal- oder Gammanaeherung wuerde die
-    Schiefe und die Haeufung auf runden Werten glattbuegeln, und genau die
-    macht die Laengenverteilung von AMPs aus.
+    einer angepassten Verteilung. 
 
     min_len/max_len begrenzen den Pool, Default 5 bis 50. Grund:
     real_amps_test reicht von 1 bis 190 Resten, die generierten Mengen gehen
-    nur bis 50, und cfg.apex_max_len steht ebenfalls auf 50. Ohne Begrenzung
-    enthielte der Boden Fragmente, die kein Modell je erzeugen koennte und
-    die APEX ohnehin als NaN zurueckgibt -- womit jedes Tool wieder auf einer
-    anderen Teilmenge rechnete. Dasselbe Fenster wendet filtere_kandidaten in
-    extern/dbaasp.py schon an. Mit None laesst sich die Begrenzung abschalten.
+    nur bis 50, und cfg.apex_max_len steht ebenfalls auf 50.
     """
     quelle = Path(quelle or SPLIT_DIR / "real_amps_test.csv")
     df = pd.read_csv(quelle)
@@ -115,12 +105,6 @@ def baue_uniprot_boden(
 ) -> pd.DataFrame:
     """Ein Fragment je Protein aus zytoplasmatischen Nicht-AMP-Proteinen.
 
-    EIN Fragment pro Protein, nicht das Protein durchkacheln. Fragmente aus
-    demselben Protein teilen Zusammensetzung, Faltungstyp und Organismus --
-    sie sind nicht unabhaengig. Die effektive Stichprobengroesse waere die
-    Zahl der Proteine, nicht die der Fragmente, und jedes Konfidenzintervall
-    ueber den Boden waere zu eng.
-
     `rand` schneidet beide Enden ab. Am N-Terminus sitzen Signal- und
     Transitpeptide -- ausgerechnet die membraninteragierenden, haeufig
     kationischen Abschnitte, die in einem Negativset nichts verloren haben.
@@ -131,10 +115,7 @@ def baue_uniprot_boden(
     vorkommen, und dann misst der Boden nicht Spezifitaet.
 
     Passt kein cysteinfreies Fenster der gezogenen Laenge in den Kern, wird
-    das PROTEIN uebersprungen und nicht die Laenge verkuerzt. Verkuerzen
-    verzerrt genau die Groesse, die kontrolliert werden soll, und zwar
-    systematisch bei cysteinreichen Proteinen. Proteine sind reichlich
-    vorhanden, Laengentreue nicht.
+    das PROTEIN uebersprungen und nicht die Laenge verkuerzt.
 
     Args:
         proteine_fasta: UniProt-Download, Query im Modul-Docstring.
@@ -177,9 +158,7 @@ def baue_uniprot_boden(
             kein_fenster += 1
             continue
 
-        # Startpunkt gleichverteilt ueber ALLE gueltigen Positionen, nicht
-        # erst einen Lauf und dann darin -- sonst waeren kurze Laeufe
-        # ueberrepraesentiert.
+        # Startpunkt gleichverteilt ueber alle gueltigen Positionen.
         gewichte = np.array([b - a - laenge + 1 for a, b in moeglich], dtype=float)
         lauf = moeglich[int(rng.choice(len(moeglich), p=gewichte / gewichte.sum()))]
         start = int(rng.integers(lauf[0], lauf[1] - laenge + 1))
@@ -215,10 +194,7 @@ def ergaenze_identitaet(df: pd.DataFrame, referenz: Path,
     """Haengt max_ident_bekannt an -- als Zahl, nicht als Urteil.
 
     Kryptische AMPs sind real: antimikrobielle Abschnitte stecken auch in
-    gewoehnlichen Proteinen. Ein paar Treffer im Boden sind zu erwarten und
-    kein Konstruktionsfehler. Wo der Schnitt liegt, entscheidet man besser,
-    wenn man die Verteilung gesehen hat -- deshalb wird hier nichts
-    verworfen, nur gemessen und ausgezaehlt.
+    gewoehnlichen Proteinen.
 
     Zur Einordnung der Schwellen: das Mass ist fident * qcov, 0.5 heisst
     also etwa 100 % Identitaet ueber die halbe Sequenz oder 71 % ueber 71 %.
