@@ -22,6 +22,10 @@ Aufruf:
     python 19_fill_cache.py --scorer apex progen2 esm2_pppl
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import argparse
@@ -31,6 +35,7 @@ from pathlib import Path
 
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.config import (
     CACHE_DIR,
     RESULTS_DIR,
@@ -55,6 +60,9 @@ from aguirre.panel import (
     ShuffleScorer,
 )
 
+
+# === 1 Pfade ===
+
 # (Pfad, Spalte mit dem Kanonisch-Flag oder None). 
 SAETZE: dict[str, tuple[Path, str | None]] = {
     "test_amps":     (SPLIT_DIR / "real_amps_test.csv", "kanonisch"),
@@ -68,11 +76,15 @@ SAETZE: dict[str, tuple[Path, str | None]] = {
 
 SCORE_CACHE: Path = CACHE_DIR / "scores"
 
-# Dokumentation, welcher Scorer  auf welche Hardware gehört.
-CPU_WERKZEUGE: tuple[str, ...] = ("macrel", "macrel_roh", "amplify", "antibp3", "hemopi")
-GPU_WERKZEUGE: tuple[str, ...] = ("apex", "progen2", "esm2_pppl", "shuffle_esm2")
+# Dokumentation, welcher Scorer  auf welche Hardware gehoert.
+CPU_WERKZEUGE: tuple[str, ...] = (
+    "macrel", "macrel_roh", "amplify", "antibp3", "hemopi")
+GPU_WERKZEUGE: tuple[str, ...] = (
+    "apex", "progen2", "esm2_pppl", "shuffle_esm2")
 OHNE_BESCHLEUNIGER: tuple[str, ...] = ("aa_entropy", "ident_bekannt")
 
+
+# === 2 Cache fuellen ===
 
 def baue(name: str, cfg: Config) -> Scorer:
     """Scorer-Name -> Instanz.
@@ -111,17 +123,12 @@ def baue(name: str, cfg: Config) -> Scorer:
 def pool_laden(alphabet: set[str], leise: bool = False) -> list[str]:
     """Alle Saetze einlesen, nicht-kanonische verwerfen, deduplizieren.
 
-    Parameters
-    ----------
-    alphabet
-        Erlaubte Zeichen (cfg.AS_alphabet).
-    leise
-        True -> keine Tabelle ausgeben.
+    Args:
+        alphabet: Erlaubte Zeichen (cfg.AS_alphabet).
+        leise: True -> keine Tabelle ausgeben.
 
-    Returns
-    -------
-    list of str
-        Eindeutige Sequenzen in stabiler Reihenfolge.
+    Returns:
+        list of str: Eindeutige Sequenzen in stabiler Reihenfolge.
     """
     alle: list[str] = []
     if not leise:
@@ -131,7 +138,8 @@ def pool_laden(alphabet: set[str], leise: bool = False) -> list[str]:
             raise FileNotFoundError(f"{name}: {pfad} fehlt.")
         d = pd.read_csv(pfad)
         if "sequence" not in d.columns:
-            raise ValueError(f"{name}: keine Spalte 'sequence' in {pfad.name}, "
+            raise ValueError(f"{name}: keine Spalte 'sequence' in "
+                             f"{pfad.name}, "
                              f"vorhanden: {list(d.columns)[:8]}")
         s = d["sequence"].astype(str).str.strip().str.upper()
         if flagge and flagge in d.columns:
@@ -154,8 +162,8 @@ def pool_laden(alphabet: set[str], leise: bool = False) -> list[str]:
 def bestand(pool: list[str]) -> None:
     """Vorhandene Cache-Dateien gegen den Pool vergleichen
 
-    Bewusst ueber die DATEINAMEN und nicht ueber Scorer-Instanzen. Die Auskunft muss
-    so kein einziges Modell laden.
+    Bewusst ueber die DATEINAMEN und nicht ueber Scorer-Instanzen. Die
+    Auskunft muss so kein einziges Modell laden.
     """
     print(f"\n{'=' * 78}\nBESTAND in {SCORE_CACHE}\n{'=' * 78}")
     if not SCORE_CACHE.is_dir():
@@ -168,7 +176,8 @@ def bestand(pool: list[str]) -> None:
         return
 
     pset = set(pool)
-    print(f"{'Fingerabdruck':52s} {'Zeilen':>9s} {'vom Pool':>9s} {'fehlen':>9s}")
+    print(f"{'Fingerabdruck':52s} {'Zeilen':>9s} {'vom Pool':>9s} "
+          f"{'fehlen':>9s}")
     for f in dateien:
         try:
             idx = pd.read_parquet(f, columns=[]).index
@@ -176,7 +185,8 @@ def bestand(pool: list[str]) -> None:
             print(f"{f.stem:52s}   nicht lesbar: {fehler}")
             continue
         drin = len(pset & set(idx.astype(str)))
-        print(f"{f.stem:52s} {len(idx):>9,d} {drin:>9,d} {len(pset) - drin:>9,d}")
+        print(f"{f.stem:52s} {len(idx):>9,d} {drin:>9,d} "
+              f"{len(pset) - drin:>9,d}")
 
     print("\nEin Fingerabdruck, der hier fehlt, rechnet von vorn. Achtung bei "
           "esm2_pppl: der Fingerabdruck traegt den Modellnamen, ein Wechsel "
@@ -186,11 +196,13 @@ def bestand(pool: list[str]) -> None:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--scorer", nargs="+", default=None,
-                   help=f"Zu rechnende Scorer. CPU: {' '.join(CPU_WERKZEUGE)} | "
+                   help=f"Zu rechnende Scorer. CPU: {' '.join(CPU_WERKZEUGE)} "
+                        f"| "
                         f"GPU: {' '.join(GPU_WERKZEUGE)} | "
                         f"egal: {' '.join(OHNE_BESCHLEUNIGER)}")
     p.add_argument("--bestand", action="store_true",
-                   help="Nur nachsehen, was schon im Cache liegt. Rechnet nichts.")
+                   help="Nur nachsehen, was schon im Cache liegt. Rechnet "
+                        "nichts.")
     p.add_argument("--limit", type=int, default=None,
                    help="Nur die ersten N Sequenzen des Pools. Zum Probelauf.")
     p.add_argument("--cache-dir", type=Path, default=SCORE_CACHE)
@@ -235,7 +247,8 @@ def main() -> int:
 
         dauer = time.perf_counter() - t0
         bewertet = int(erg.data[scorer.columns[0]].notna().sum())
-        print(f"{dauer / 60:.1f} min | {bewertet:,} von {len(pool):,} bewertet "
+        print(f"{dauer / 60:.1f} min | {bewertet:,} von {len(pool):,} "
+              f"bewertet "
               f"({bewertet / len(pool):.1%})", flush=True)
 
     if fehler:

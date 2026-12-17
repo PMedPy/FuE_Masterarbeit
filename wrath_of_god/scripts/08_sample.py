@@ -1,7 +1,7 @@
-"""08 -- Generative Inferenz: Sequenzen ziehen und als FASTA schreiben.
+"""08: Generative Inferenz: Sequenzen ziehen und als FASTA schreiben.
 
-Achter Schritt. Laedt einen Trainingslauf ueber Sampler.load() und schreibt
-die generierten Sequenzen nach FASTA und CSV.
+Achter Schritt. Laedt einen Trainingslauf ueber Sampler.load() und
+schreibt die generierten Sequenzen nach FASTA und CSV.
 
 IN  : runs/train_<name>_<datum>/final.pt        (oder checkpoints/checkpoint_<tag>.pt)
       data/cache/train-Set_<modell>_L<max_len>.pt   (fuer die Laengenverteilung)
@@ -13,32 +13,40 @@ Aufruf:
     python scripts/08_sample.py --run runs/train_cluster650_2026-11-04_1615 -n 50000
     python scripts/08_sample.py --run runs/... -n 1024 --batch-size 256 --chunk 256
 
-Reproduzierbarkeit
-------------------
-Die Laengen werden EINMAL mit --seed gezogen und dann blockweise
-aufgeteilt -- gleiche Seed-Angabe, gleiche Laengen, unabhaengig von
+Reproduzierbarkeit:
+Die Laengen werden einmal mit --seed gezogen und dann blockweise
+aufgeteilt: gleiche Seed-Angabe, gleiche Laengen, unabhaengig von
 --chunk. Fuer die Embeddings bekommt jeder Block seed + Blocknummer:
 sample_embeddings() setzt den globalen torch-RNG, derselbe Seed in jedem
 Block wuerde identische Sequenzen erzeugen.
 
-FASTA-Header
-------------
-">gen_00001" mit fuenf Stellen, um verwechslung mit ">AMP_i" aus data.write_fasta() zu verhindern
+FASTA-Header: ">gen_00001" mit fuenf Stellen, um verwechslung mit
+">AMP_i" aus data.write_fasta() zu verhindern
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 import argparse
 import time
 from pathlib import Path
 
+# Aus Projekt:
 from aguirre.sampler import Sampler
 
 
+# === 1 Argumente ===
+
 def parse_args():
-    p = argparse.ArgumentParser(description="Sequenzen aus einem Trainingslauf generieren.")
+    p = argparse.ArgumentParser(
+    description="Sequenzen aus einem Trainingslauf generieren.")
     p.add_argument("--run", required=True,
-                   help="Lauf-Ordner, z.B. runs/train_cluster650_2026-11-04_1615")
+                   help="Lauf-Ordner, z.B. "
+                        "runs/train_cluster650_2026-11-04_1615")
     p.add_argument("--tag", default="final",
-                   help='Checkpoint: "final" | "best" | "last" (Default: final)')
+                   help='Checkpoint: "final" | "best" | "last" (Default: '
+                        'final)')
     p.add_argument("-n", type=int, required=True, dest="n",
                    help="Anzahl zu generierender Sequenzen")
     p.add_argument("--batch-size", type=int, default=256,
@@ -50,9 +58,11 @@ def parse_args():
                    help="Laengenverteilung (Default train = empirisch)")
     p.add_argument("--seed", type=int, default=666)
     p.add_argument("--out", default=None,
-                   help="Basisname ohne Endung (Default: <run>/samples/<tag>_n<N>)")
+                   help="Basisname ohne Endung (Default: "
+                        "<run>/samples/<tag>_n<N>)")
     p.add_argument("--no-standardize", action="store_true",
-                   help="nur fuer Laeufe, die mit --no-standardize trainiert wurden")
+                   help="nur fuer Laeufe, die mit --no-standardize trainiert "
+                        "wurden")
     p.add_argument("--no-ema", action="store_true",
                    help="rohe Gewichte statt EMA -- fast immer falsch")
     p.add_argument("--device", default="cuda")
@@ -60,6 +70,8 @@ def parse_args():
                    help="vorhandene Ausgabedateien ueberschreiben")
     return p.parse_args()
 
+
+# === 2 Sampling ===
 
 def main():
     args = parse_args()
@@ -92,11 +104,14 @@ def main():
     print(f"Quelle   : {h['quelle']}  (EMA: {h['use_ema']}, "
           f"Epoche: {h['epoch']}, best_val: {h['best_val']})", flush=True)
 
-    lengths = sampler.draw_lengths(args.n, source=args.length_source, seed=args.seed)
+    lengths = sampler.draw_lengths(
+    args.n, source=args.length_source, seed=args.seed)
     print(f"Laengen  : {args.length_source}, min {int(lengths.min())}, "
-          f"max {int(lengths.max())}, Mittel {float(lengths.float().mean()):.1f}", flush=True)
+          f"max {int(lengths.max())}, Mittel "
+          f"{float(lengths.float().mean()):.1f}", flush=True)
     print(f"Plan     : {args.n} Sequenzen, batch {args.batch_size}, "
-          f"Bloecke von {args.chunk}, T={sampler.diffusion.num_timesteps}", flush=True)
+          f"Bloecke von {args.chunk}, "
+          f"T={sampler.diffusion.num_timesteps}", flush=True)
 
     fasta_path.write_text("")
     csv_path.write_text("name,length,sequence\n")

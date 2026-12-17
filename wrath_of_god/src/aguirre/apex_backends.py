@@ -1,7 +1,7 @@
-"""apex_backends.py -- Backends fuer den APEXScorer.
+"""apex_backends.py: Backends fuer den APEXScorer.
 
-Alles APEX-Spezifische sitzt hier und in
-apex_net.py; evaluation.py importiert nur APEXBackend fuer den Type-Hint.
+Alles APEX-Spezifische sitzt hier und in apex_net.py; evaluation.py
+importiert nur APEXBackend fuer den Type-Hint.
 
     APEXBackend         abstrakte Schnittstelle
     DummyAPEXBackend    deterministischer Platzhalter, ohne Gewichte lauffaehig
@@ -10,6 +10,7 @@ apex_net.py; evaluation.py importiert nur APEXBackend fuer den Type-Hint.
 Quelle der Stammliste und der Modelle:
     https://gitlab.com/machine-biology-group-public/apex-pathogen (MIT)
 """
+
 
 from __future__ import annotations
 
@@ -56,19 +57,19 @@ class APEXBackend(ABC):
         """MIC-Vorhersagen in µmol/L.
 
         Returns:
-            Array (len(sequences), len(self.strains)), Zeilenreihenfolge wie
-            die Eingabe. Nicht bewertbare Sequenzen ergeben eine NaN-Zeile --
-            niemals eine fehlende Zeile, sonst verschiebt sich die Zuordnung
-            zum SequenceSet.
+            Array (len(sequences), len(self.strains)), Zeilenreihenfolge
+            wie die Eingabe. Nicht bewertbare Sequenzen ergeben eine
+            NaN-Zeile, niemals eine fehlende Zeile, sonst verschiebt
+            sich die Zuordnung zum SequenceSet.
         """
 
 
 class DummyAPEXBackend(APEXBackend):
-    """Platzhalter ohne Gewichte -- deterministischer Unsinn.
+    """Platzhalter ohne Gewichte: deterministischer Unsinn.
 
-    Zweck: Evaluator, MICFilter und Comparisons bauen und mit pytest testen,
-    ohne das Gewichts-Bundle zu brauchen.
-    Testet nur Code-Verrohrung.
+    Zweck: Evaluator, MICFilter und Comparisons bauen und mit
+    pytest testen, ohne das Gewichts-Bundle zu brauchen. Testet
+    nur Code-Verrohrung.
     """
 
     strains = PATHOGEN_LIST
@@ -80,15 +81,17 @@ class DummyAPEXBackend(APEXBackend):
             rng = np.random.default_rng(seed)
             # MIC ist log-verteilt -> im log2-Raum ziehen, dann zurueck.
             # loc=5 entspricht einem Median um 2**5 = 32 µmol/L.
-            out[r] = 2.0 ** rng.normal(loc=5.0, scale=1.5, size=len(self.strains))
+            out[r] = 2.0 ** rng.normal(loc=5.0,
+                                       scale=1.5, size=len(self.strains))
         return out
 
 
 class ApexNativeBackend(APEXBackend):
-    """APEX in-process, auf den portierten Gewichten (siehe apex_net.py).
+    """APEX in-process, auf den portierten Gewichten
+    (siehe apex_net.py).
 
     Sequenzen ueber
-    der Laengengrenze bekommen eine NaN-Zeile, statt -- wie im Original --
+    der Laengengrenze bekommen eine NaN-Zeile, statt, wie im Original,
     still aus der Ausgabe zu verschwinden.
     """
 
@@ -116,7 +119,8 @@ class ApexNativeBackend(APEXBackend):
         if n_task != len(self.strains):
             raise ValueError(
                 f"Modell liefert {n_task} Tasks, strains hat "
-                f"{len(self.strains)} Eintraege -- Spaltenzuordnung waere falsch."
+                f"{len(self.strains)} Eintraege: Spaltenzuordnung waere "
+                f"falsch."
             )
 
     @classmethod
@@ -134,7 +138,8 @@ class ApexNativeBackend(APEXBackend):
             return out
 
         
-        anfragen = [s for s in dict.fromkeys(sequences) if len(s) <= self.max_len]
+        anfragen = [s for s in dict.fromkeys(
+            sequences) if len(s) <= self.max_len]
         if not anfragen:
             return out
 

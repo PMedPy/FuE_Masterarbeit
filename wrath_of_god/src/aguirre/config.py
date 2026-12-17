@@ -1,9 +1,9 @@
 """Abschnitt 0: Zentrale Konfiguration.
 
-Eine einzige Dataclass, die alle Hyperparameter und Pfade haelt. Jede andere
-Klasse bekommt sie im Konstruktor uebergeben.
-Damit ist ein Trainingslauf vollstaendig durch ein Config-Objekt
-beschrieben -- und reproduzierbar, sobald du es als YAML mitschreibst.
+Eine einzige Dataclass, die alle Hyperparameter und Pfade haelt. Jede
+andere Klasse bekommt sie im Konstruktor uebergeben. Damit ist ein
+Trainingslauf vollstaendig durch ein Config-Objekt beschrieben und
+reproduzierbar, sobald du es als YAML mitschreibst.
 
 Zu befuellen (Vorschlag, Gruppen):
     Daten      : data_path, min_len, max_len, val_split, seed
@@ -17,13 +17,20 @@ Methoden, die du brauchen wirst:
     from_yaml(path)  -- Lauf spaeter exakt rekonstruieren
 """
 
+
+# === Importe ===
+
 from dataclasses import dataclass, asdict, fields
 from pathlib import Path
 import torch
 import yaml
 
-#==Modulkonstanten==
-PROJECT_ROOT = Path(__file__).resolve().parents[3] # resolve macht aus einem relativen (zu dieser Config!), einen Absoluten pfad. parents[3] geht vier Verzeichnisse zurück -> FuE_Masterarbeit
+
+# === Modulkonstanten ===
+
+# resolve macht aus einem relativen (zu dieser Config!), einen Absoluten
+# pfad. parents[3] geht vier Verzeichnisse zurueck -> FuE_Masterarbeit
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # Rohdaten aus Torres-Repo
 DATA_RAW = PROJECT_ROOT / "Torres_Model" / "note" / "eval" / "train_eval.csv"
@@ -41,7 +48,8 @@ RESULTS_DIR = PROJECT_ROOT / "wrath_of_god" / "results"
 EVAL_SET_DIR = TRACKED_DIR / "eval_sets"
 
 def _yaml_safe(obj):
-    """Rekursiv yaml-taugliche Typen erzwingen: Path -> str, Tupel -> Liste.
+    """Rekursiv yaml-taugliche Typen erzwingen: Path -> str, Tupel
+    -> Liste.
 
     """
     if isinstance(obj, dict):
@@ -53,17 +61,19 @@ def _yaml_safe(obj):
     return obj
 
 
-#==Configurations==
+# === Configurations ===
+
 @dataclass
 class Config:
     """Alle Hyperparameter an einer Stelle."""
-    #==Grunlegendes==
+    # --- Grunlegendes ---
     seed: int = 666
     AS_alphabet: str = "LAGVSERTIDPKQNFYMHWC"
-    esm_model_name: str = "esm2_t33_650M_UR50D" # "esm2_t33_650M_UR50D" oder "esm2_t6_8M_UR50D"
+    # "esm2_t33_650M_UR50D" oder "esm2_t6_8M_UR50D"
+    esm_model_name: str = "esm2_t33_650M_UR50D"
     embed_dim: int = 1280 # 1280 oder 320
     pep_max_len: int = 50
-    pep_min_len: int = 6 # Gesetzt für 
+    pep_min_len: int = 6 # Gesetzt fuer 
     lower_seq2_threshold: float = 0.3 # Spart Rechenzeit
     upper_seq2_threshold: float = 0.75 #
     device: str = (
@@ -71,10 +81,10 @@ class Config:
         else "mps" if torch.backends.mps.is_available() 
         else "cpu"
         )
-    #==Architektur==
+    # --- Architektur ---
     n_esm_layers: int | None = None
     
-    #==Schedule==
+    # --- Schedule ---
     timesteps: int = 1000
     time_cond: str = "per_position"   # Kann "per_position" oder "global" sein
     beta_schedule: str = "cosine"     # "cosine" | "linear"
@@ -82,11 +92,18 @@ class Config:
     loss_type: str = "l2"             # "l2" | "l1"
     loss_reduction: str = "sequence"  # "sequence", "none" oder "token"
     loss_weight_scheme: str = "min_snr"         # "none" | "p2" | "min_snr"
-    loss_weight_normalize: bool = True # Für Stabilisierung von Loss-Skala, führt jedoch zu Batchweiser Renomierung. 
-                                       # Bei großen Bachtes kein Unterschied zur Globel Renomierung.
-    loss_weight_gamma: float = 5.0     # P2/min_snr-Korrektur nach Choi et al. 2022, Torresdefault: 0 für P2 = 1 für min_snr = 5
-    loss_weight_k: float = 1.0         # Numerische Stabilität bei P2-Korrektur
-    #==Trainer==
+    # Fuer Stabilisierung von Loss-Skala, fuehrt jedoch zu Batchweiser
+    # Renomierung.
+    loss_weight_normalize: bool = True
+                                       # Bei grossen Bachtes
+                                       # kein Unterschied zur
+                                       # Globel Renomierung.
+    # P2/min_snr-Korrektur nach Choi et al. 2022, Torresdefault: 0 fuer P2 = 1
+    # fuer min_snr = 5
+    loss_weight_gamma: float = 5.0
+    loss_weight_k: float = 1.0         # Numerische Stabilitaet bei P2-Korrektur
+
+    # --- Trainer ---
     batch_size: int = 16
     learning_rate: float = 1e-4
     n_epochs: int = 100                # Torres Default ist 102
@@ -100,23 +117,28 @@ class Config:
     adam_betas: tuple[float, float] = (0.9, 0.99)
     max_grad_norm: float = 1.0
     ema_update_every: int = 1
-    #==Evaluation==
-    progen_model_name: str = "hugohrban/progen2-medium"  # "hugohrban/progen2-medium" oder "hugohrban/progen2-small"
+
+    # --- Evaluation ---
+    # "hugohrban/progen2-medium" oder "hugohrban/progen2-small"
+    progen_model_name: str = "hugohrban/progen2-medium"
     progen_batch_size: int = 32
     # BEWUSST ein anderes Modell als esm_model_name oben: der Generator
     # dekodiert ueber den lm_head des 650M-ESM. Mit demselben Modell zu
     # bewerten hiesse, den eigenen Decoder zu messen. 
-    esm_scorer_model_name: str = "esm2_t30_150M_UR50D" # "esm2_t6_8M_UR50D" oder "esm2_t33_650M_UR50D" oder "esm2_t30_150M_UR50D"
+    # "esm2_t6_8M_UR50D" oder "esm2_t33_650M_UR50D" oder "esm2_t30_150M_UR50D"
+    esm_scorer_model_name: str = "esm2_t30_150M_UR50D"
     esm_scorer_embed_dim: int = 640 # 320 (8M) oder 1280 (650M) oder 640 (150M)
 
-    # Referenz fuer max_ident_bekannt ("aehnelt irgendeinem bekannten AMP").
-    # Default bleibt torres_train.fasta, damit aeltere Skripte unveraendert
-    # laufen; Skript 13 stellt auf extern/amps_bekannt.fasta um (alle vier
-    # Datenbankquellen). Mit torres_train als Referenz misst man faktisch ein
-    # zweites Mal Memorisierung, nicht Neuheit.
+    # Referenz fuer max_ident_bekannt ("aehnelt irgendeinem bekannten
+    # AMP"). Default bleibt torres_train.fasta, damit aeltere Skripte
+    # unveraendert laufen; Skript 13 stellt auf
+    # extern/amps_bekannt.fasta um (alle vier Datenbankquellen). Mit
+    # torres_train als Referenz misst man faktisch ein zweites Mal
+    # Memorisierung, nicht Neuheit.
     amp_referenz_fasta: Path = TRACKED_DIR / "torres_train.fasta"
-    # Referenz fuer max_ident_train ("aehnelt unseren eigenen Trainingsdaten").
-    # Erzeugt von Skript 14 ueber schreibe_split_fasta("train", ...).
+    # Referenz fuer max_ident_train ("aehnelt unseren eigenen
+    # Trainingsdaten"). Erzeugt von Skript 14 ueber
+    # schreibe_split_fasta("train", ...).
     train_referenz_fasta: Path = SPLIT_DIR / "real_amps_train.fasta"
     similarity_max_ident: float = 0.60   # Torres' Kriterium (2)
     similarity_cov_mode: int = 2
@@ -129,17 +151,17 @@ class Config:
     "aa_entropy", "ident_bekannt", "apex", "progen2", "esm2_pppl",
     )
 
-    #==APEX==
+    # --- APEX ---
     apex_bundle_path: Path = DATA_DIR / "models" / "apex_state_dicts.pt"
     apex_device: str = "cpu"        # GRU auf mps erst mit Aequivalenztest freigeben
     apex_batch_size: int = 512
     apex_max_len: int = 50
     apex_inaktiv_schwelle: float = 64.0  
 
-    #==Plots (Evaluation)==
-    
-    # Tol muted (Paul Tol, https://sronpersonalpages.nl/~pault/colourschemes.pdf),
-    # acht der neun Farben. Fuer Farbfehlsichtigkeit ENTWORFEN, nicht
+    # --- Plots (Evaluation) ---
+    # Tol muted (Paul Tol,
+    # https://sronpersonalpages.nl/~pault/colourschemes.pdf), acht der
+    # neun Farben. Fuer Farbfehlsichtigkeit ENTWORFEN, nicht
     # nachtraeglich darauf geprueft -- Deuteranopie, Protanopie und
     # Tritanopie stecken im Entwurf des Schemas.
     plot_farben: tuple[str, ...] = (
@@ -152,20 +174,20 @@ class Config:
         "#882255",   # 6  wein
         "#AA4499",   # 7  purpur -- Reserve, bei sieben Sets ungenutzt
     )
-    # Sequenzielle Colormap fuer Heatmaps (Positionsprofile). Ein Farbton von
-    # Alternativen: "cividis", "magma".
+    # Sequenzielle Colormap fuer Heatmaps (Positionsprofile). Ein
+    # Farbton von Alternativen: "cividis", "magma".
     plot_cmap: str = "viridis"
     plot_dpi: int = 300                # Aufloesung gespeicherter PNGs
     plot_grid_alpha: float = 0.3       # Deckkraft der Hilfslinien
 
-    # ==== Shuffle-Score ====
+    # --- Shuffle-Score ---
     # Gehoeren in die Config: to_yaml
    
     shuffle_score_n_perm: int = 50
     shuffle_score_seed: int = 0
     shuffle_score_min_distinct: int = 12_500
 
-    # ==== Serialisierung ====
+    # --- Serialisierung ---
 
     def to_yaml(self, path: str | Path) -> Path:
         """Config nach YAML schreiben -- die Provenienz eines Laufs.

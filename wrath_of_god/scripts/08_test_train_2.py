@@ -1,6 +1,6 @@
-"""Weiterer Test mit 8M Modell. Untersuchung mit 100 Epochen und loss_weight scheme 'min.snr',
-und pred_noise_v"""
-
+"""Weiterer Test mit 8M Modell. Untersuchung mit 100 Epochen und
+loss_weight scheme 'min.snr', und pred_noise_v
+"""
 
 
 import matplotlib

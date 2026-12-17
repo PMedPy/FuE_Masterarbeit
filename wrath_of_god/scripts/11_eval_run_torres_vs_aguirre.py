@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""11_eval_run_torres_vs_aguirre.py -- Torres' generierte Sequenzen gegen unsere.
+"""11_eval_run_torres_vs_aguirre: Torres' generierte Sequenzen
+gegen aguirre.
 
 Vier Gruppen, beide Saetze durch dieselbe Kaskade:
 
@@ -8,33 +9,26 @@ Vier Gruppen, beide Saetze durch dieselbe Kaskade:
     torres_gefiltert    nach MIC -> Similarity -> Diversity
     aguirre_gefiltert   dieselbe Kaskade, dieselben Schwellen
 
-Verglichen wird in drei Runden, damit kein Plot ueberfuellt ist:
+Verglichen wird in zwei Runden, damit kein Plot ueberfuellt ist:
 
-    roh         torres gegen aguirre -- Verteilungen, Komposition, Positionen
-    gefiltert   torres_gefiltert gegen aguirre_gefiltert -- dasselbe
+    roh         torres gegen aguirre -> Verteilungen, Komposition, Positionen
+    gefiltert   torres_gefiltert gegen aguirre_gefiltert
 
-Zwei Gruppen je Abbildung, nie vier: ein Violinplot mit vier Gruppen zeigt
-nichts, was diese beiden Runden nicht lesbarer zeigen.
-
-Zusaetzlich zwei Tabellen:
+Zwei Gruppen je Abbildung. Zusaetzlich zwei Tabellen:
 
     top30_...csv   je 30 Sequenzen aus den gefilterten Saetzen, zwei Spalten,
                    sortiert nach vorhergesagtem MIC (bestes zuerst)
-    ppl_...csv     unsere ProGen2-Perplexitaet gegen Torres' mitgelieferte
-                   ppl-Spalte, auf identischen Sequenzen -- prueft, ob unsere
-                   Perplexitaetsrechnung seiner entspricht
+    ppl_...csv     aguirres ProGen2-Perplexitaet gegen Torres' mitgelieferte
+                   ppl-Spalte, auf identischen Sequenzen prueft, ob die
+                   Perplexitaetsrechnung der von Torres entspricht
 
 Alles Inhaltliche steht in aguirre.evaluation. Hier nur Verdrahtung.
-
-Beispiele:
-    # Probelauf, billige Scorer
-    python wrath_of_god/scripts/11_eval_run_torres_vs_aguirre.py \\
-        --out wrath_of_god/runs/probe_tva --limit 500 \\
-        --scorer aa_entropy ident_bekannt apex
-
-    # Voller Lauf: siehe wrath_of_god/scripts/eval_torres_vs_aguirre.slurm
 """
 
+
+# === 0 Importe ===
+
+# Extern: 
 from __future__ import annotations
 
 import argparse
@@ -47,6 +41,7 @@ from pathlib import Path
 
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.config import Config, CACHE_DIR
 from aguirre.evaluation import (
     DiversityFilter,
@@ -66,20 +61,24 @@ TORRES = "wrath_of_god/data_tracked/torres_cellbiomaterial.csv"
 AGUIRRE = "wrath_of_god/results/50k_samples/ampdiffusion_650M_50k.csv"
 
 
+# === 1 Helfer-Funktionen ===
+
 def lade(pfad: Path, name: str, limit: int | None, seed: int,
          zusatz: tuple[str, ...] = ()) -> SequenceSet:
-    """CSV -> SequenceSet. Behaelt nur "sequence" und was in zusatz steht.
+    """CSV -> SequenceSet. Behaelt nur "sequence" und was in
+    zusatz steht.
 
     Torres' CSV bringt 19 weitere Spalten mit (elf Erregerstaemme,
-    average_MIC, physikochemische Werte). Die wollen wir nicht mitschleppen,
-    nur "ppl" fuer den Abgleich.
+    average_MIC, physikochemische Werte). Die wollen wir nicht
+    mitschleppen, nur "ppl" fuer den Abgleich.
 
-    --limit zieht eine ZUFALLSSTICHPROBE, nicht die ersten N: die Reihenfolge
+    --limit zieht eine Zufallsstichprobe, nicht die ersten N: die Reihenfolge
     einer Generierungsdatei ist nicht zufaellig.
     """
     df = pd.read_csv(pfad)
     if "sequence" not in df.columns:
-        raise SystemExit(f"{pfad}: keine Spalte 'sequence'. Vorhanden: {list(df.columns)}")
+        raise SystemExit(
+            f"{pfad}: keine Spalte 'sequence'. Vorhanden: {list(df.columns)}")
 
     behalten = ["sequence"] + [c for c in zusatz if c in df.columns]
     df = df[behalten].copy()
@@ -91,11 +90,13 @@ def lade(pfad: Path, name: str, limit: int | None, seed: int,
     return SequenceSet(name=name, data=df.reset_index(drop=True))
 
 
-def top_tabelle(links: SequenceSet, rechts: SequenceSet, n: int = 30) -> pd.DataFrame:
-    """Zwei Spalten, je n Sequenzen, sortiert nach mic_apex (bestes zuerst).
+def top_tabelle(links: SequenceSet, rechts: SequenceSet,
+                n: int = 30) -> pd.DataFrame:
+    """Zwei Spalten, je n Sequenzen, sortiert nach mic_apex
+    (bestes zuerst).
 
-    Der kuerzere Satz wird mit Leerstrings aufgefuellt, damit die Tabelle
-    rechteckig bleibt.
+    Der kuerzere Satz wird mit Leerstrings aufgefuellt, damit die
+    Tabelle rechteckig bleibt.
     """
     def beste(s: SequenceSet) -> list[str]:
         df = s.data
@@ -113,10 +114,11 @@ def top_tabelle(links: SequenceSet, rechts: SequenceSet, n: int = 30) -> pd.Data
 def ppl_abgleich(torres: SequenceSet) -> pd.DataFrame | None:
     """Unsere ProGen2-Perplexitaet gegen Torres' eigene ppl-Spalte.
 
-    Gleiche Sequenzen, gleiches Modell (ProGen2-medium laut Paper). Weichen
-    die Werte systematisch ab, liegt es an der Implementierung und nicht am
-    Generator -- das entscheidet, ob ein Perplexitaetsvergleich zwischen den
-    Saetzen ueberhaupt aussagekraeftig ist.
+    Gleiche Sequenzen, gleiches Modell (ProGen2-medium laut Paper).
+    Weichen die Werte systematisch ab, liegt es an der Implementierung
+    und nicht am Generator, das entscheidet, ob ein
+    Perplexitaetsvergleich zwischen den Saetzen ueberhaupt
+    aussagekraeftig ist.
     """
     df = torres.data
     if not {"ppl", "ppl_progen2"} <= set(df.columns):
@@ -128,19 +130,33 @@ def ppl_abgleich(torres: SequenceSet) -> pd.DataFrame | None:
     print(
         f"[ppl-Abgleich] n={len(paar)}  Spearman rho={rho:.4f}  "
         f"Median Differenz={paar['differenz'].median():+.3f}  "
-        f"(Torres {paar['ppl'].median():.2f} vs wir {paar['ppl_progen2'].median():.2f})"
+        f"(Torres {paar['ppl'].median():.2f} vs wir "
+        f"{paar['ppl_progen2'].median():.2f})"
     )
     return paar
 
 
+# === 2 Abgleich ===
+
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Torres' generierte Sequenzen gegen unsere.")
+    p = argparse.ArgumentParser(
+    description="Torres' generierte Sequenzen gegen unsere.")
     p.add_argument("--torres", type=Path, default=Path(TORRES))
     p.add_argument("--aguirre", type=Path, default=Path(AGUIRRE))
-    p.add_argument("--out", required=True, type=Path, help="Zielordner des Laufs")
-    p.add_argument("--scorer", nargs="+", default=None, help="ueberschreibt cfg.scorer_auswahl")
-    p.add_argument("--limit", type=int, default=None, help="nur N Sequenzen JE SATZ (Probelauf)")
-    p.add_argument("--top", type=int, default=30, help="Sequenzen je Spalte in der Top-Tabelle")
+    p.add_argument(
+    "--out",
+    required=True,
+    type=Path,
+     help="Zielordner des Laufs")
+    p.add_argument("--scorer", nargs="+", default=None,
+                   help="ueberschreibt cfg.scorer_auswahl")
+    p.add_argument("--limit", type=int, default=None,
+                   help="nur N Sequenzen JE SATZ (Probelauf)")
+    p.add_argument(
+    "--top",
+    type=int,
+    default=30,
+     help="Sequenzen je Spalte in der Top-Tabelle")
     p.add_argument("--no-cache", action="store_true")
     args = p.parse_args(argv)
 
@@ -161,20 +177,31 @@ def main(argv: list[str] | None = None) -> int:
     print(f"=== Torres vs Aguirre -> {out_dir} ===")
     print(f"Scorer : {scorer_namen}")
 
-    # ---- Laden. Laengenfilter ZUERST: APEX ueberspringt > 50 Residuen still,
-    #      und Torres' Satz enthaelt Sequenzen bis hinunter zu 1 Residuum.
+    # Laden. Laengenfilter zuerst: APEX ueberspringt > 50
+    # Residuen still, und Torres' Satz enthaelt Sequenzen bis
+    # hinunter zu 1 Residuum.
     laengen = LengthFilter.from_config(konfig)
     saetze = []
     for pfad, name, zusatz in ((args.torres, "torres", ("ppl",)),
                                (args.aguirre, "aguirre", ())):
-        s = laengen.apply(lade(pfad, name, args.limit, konfig.seed, zusatz=zusatz))
-        # LengthFilter haengt "_len6-50" an. Fuer Plotlabels und Dateinamen ist
-        # das Rauschen; die Zahl steht in den Filterstufen der Metadaten.
+        s = laengen.apply(
+    lade(
+        pfad,
+        name,
+        args.limit,
+        konfig.seed,
+         zusatz=zusatz))
+        # LengthFilter haengt "_len6-50" an. Fuer Plotlabels und
+        # Dateinamen ist das Rauschen; die Zahl steht in den
+        # Filterstufen der Metadaten.
         saetze.append(SequenceSet(name=name, data=s.data))
 
-    # ---- Scoren
+    # --- Scoren ---
     scorers = baue_scorer(scorer_namen, konfig)
-    evaluator = Evaluator(scorers, cache_dir=None if args.no_cache else CACHE_DIR / "scores")
+    evaluator = Evaluator(
+    scorers,
+    cache_dir=None if args.no_cache else CACHE_DIR /
+     "scores")
     fingerabdruecke = {sc.name: sc.fingerprint for sc in scorers}
     for name, fp in fingerabdruecke.items():
         print(f"  {name:16s} {fp}")
@@ -184,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[scoren] {s.name} ({len(s.data)} Sequenzen)")
         bewertet.append(evaluator.run(s))
 
-    # ---- Kaskade, fuer jeden Satz getrennt, gleiche Schwellen
+    # --- Kaskade, fuer jeden Satz getrennt, gleiche Schwellen ---
     filters: list[Filter] = [
         MICFilter.from_config(konfig),
         SimilarityFilter.from_config(konfig),
@@ -192,12 +219,13 @@ def main(argv: list[str] | None = None) -> int:
     ]
     gefiltert, stufen = [], []
     for s in bewertet:
-        g, st = kaskade(s, filters)          # benennt "<name>_gefiltert" selbst
+        # benennt "<name>_gefiltert" selbst
+        g, st = kaskade(s, filters)
         gefiltert.append(g)
         stufen += st
 
-    # ---- Vergleiche, zwei Runden: Rohsaetze unter sich, Gefilterte unter
-    #      sich. Zwei Gruppen je Bild bleiben lesbar.
+    # Vergleiche, zwei Runden: Rohsaetze unter sich, Gefilterte unter
+    # sich. Zwei Gruppen je Bild bleiben lesbar.
     roh = {s.name: s for s in bewertet}
     fein = {g.name: g for g in gefiltert if len(g.data) > 0}
 
@@ -205,11 +233,13 @@ def main(argv: list[str] | None = None) -> int:
     for runde, gr, referenz in (("roh", roh, bewertet[0].name),
                                 ("gefiltert", fein, gefiltert[0].name)):
         if len(gr) < 2 or referenz not in gr:
-            print(f"[Vergleiche] Runde '{runde}' uebersprungen ({len(gr)} Gruppe(n)).")
+            print(
+                f"[Vergleiche] Runde '{runde}' uebersprungen ({len(gr)} "
+                f"Gruppe(n)).")
             continue
         print(f"[Runde {runde}] {[(n, len(s.data)) for n, s in gr.items()]}")
-        # speichern=False: der Block darunter schreibt alles zusammen und
-        # zaehlt die Dateien fuer die Schlussmeldung.
+        # speichern=False: der Block darunter schreibt alles zusammen
+        # und zaehlt die Dateien fuer die Schlussmeldung.
         ergebnisse |= compare(gr, referenz=referenz, praefix=runde,
                               max_length=konfig.pep_max_len, speichern=False)
 
@@ -217,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     for res in ergebnisse.values():
         dateien += res.save(out_dir, close=True)
 
-    # ---- Zusatztabellen
+    # --- Zusatztabellen ---
     # Die gefilterten Saetze vollstaendig, mit allen Score-Spalten. Nach
     # Entropie sortiert: oben stehen die niederkomplexen Wiederholungen, und
     # die will man von Hand sehen, nicht nur als Quantil.
@@ -244,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"[Vergleiche] {len(dateien)} Dateien nach {out_dir} geschrieben.")
 
-    # ---- Metadaten
+    # --- Metadaten ---
     dauer = time.perf_counter() - start
     (out_dir / "lauf_metadaten.json").write_text(json.dumps({
         "zeitpunkt": datetime.now().isoformat(timespec="seconds"),

@@ -1,8 +1,8 @@
 """tool_val.py -- gemessene MICs gegen APEX und ANIA.
 
-Der Datensatz fuer den Praediktorenvergleich: Peptide mit GEMESSENER MIC aus
-den Datenbanken, dazu die Vorhersagen beider Werkzeuge. Er beantwortet nur die Frage, wie
-gut APEX und ANIA ueberhaupt treffen.
+Der Datensatz fuer den Praediktorenvergleich: Peptide mit GEMESSENER MIC
+aus den Datenbanken, dazu die Vorhersagen beider Werkzeuge. Er
+beantwortet nur die Frage, wie gut APEX und ANIA ueberhaupt treffen.
 
 Quellen sind DBAASP und DRAMP; APD und UniProt liefern keine MICs.
 
@@ -13,12 +13,17 @@ Ablauf, drei Schritte mit einem manuellen dazwischen:
     2. [manuell] FASTA ins ANIA-Webtool, Ergebnis-CSV ablegen
     3. ergaenze_apex() + ergaenze_ania()
 
-Zensierte Messungen bleiben drin und behalten ihre Richtung in `zensur`.
-Ein ">200" ist keine Messung, sondern eine Schranke, und beide Praediktoren
-wuerden davon in dieselbe Richtung verzerrt. Wie sie ausgewertet werden,
-steht unter scripts / 15_APEX_vs_ANIA.py (posterior_gitter).
+Zensierte Messungen bleiben drin und behalten ihre Richtung in
+`zensur`. Ein ">200" ist keine Messung, sondern eine Schranke, und
+beide Praediktoren wuerden davon in dieselbe Richtung verzerrt.
+Wie sie ausgewertet werden, steht unter scripts /
+15_APEX_vs_ANIA.py (posterior_gitter).
 """
 
+
+# === 0 Importe ===
+
+# extern:
 from __future__ import annotations
 
 import math
@@ -27,15 +32,21 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.config import DB_EXTERN_DIR, EVAL_SET_DIR, TRACKED_DIR
 
-# Die drei Spezies, die ANIA und APEX gemeinsam abdecken.
-ZIELSPEZIES = ("Escherichia coli", "Staphylococcus aureus", "Pseudomonas aeruginosa")
 
-# APEX sagt je Stamm vorher, die Datenbanken messen je Spezies. Zusammengefasst
-# wird geometrisch: MIC wird in Zweierverduennungen gemessen, lebt also auf
-# einer Log-Skala, und das arithmetische Mittel liesse sich vom schlechtesten
-# Stamm dominieren.
+# === 1 Vergleichsrahmen ===
+
+# Die drei Spezies, die ANIA und APEX gemeinsam abdecken.
+ZIELSPEZIES = (
+    "Escherichia coli",
+    "Staphylococcus aureus",
+     "Pseudomonas aeruginosa")
+
+# APEX sagt je Stamm vorher, die Datenbanken messen je Spezies.
+# Zusammengefasst wird geometrisch, aus demselben Grund wie in
+# geometrisches_mittel().
 APEX_STAEMME = {
     "Escherichia coli": ["E. coli ATCC 11775", "E. coli AIC221", "E. coli AIC222"],
     "Pseudomonas aeruginosa": ["P. aeruginosa PA01", "P. aeruginosa PA14"],
@@ -51,37 +62,40 @@ MIC_BAENDER = ((0.0, 8.0, "niedrig (<=8 uM)"),
 
 KANONISCH = r"^[ACDEFGHIKLMNPQRSTVWY]+$"
 
-
 BILDUNTERSCHRIFT_BAENDER = """\
-Vorhergesagte gegen gemessene MIC, getrennt nach Spezies. Aufgetragen ist
-der Zehnerlogarithmus der MIC in µM; die Boxplots sind in dieser
+Vorhergesagte gegen gemessene MIC, getrennt nach Spezies. Aufgetragen
+ist der Zehnerlogarithmus der MIC in µM; die Boxplots sind in dieser
 logarithmischen Groesse berechnet, nicht nur so dargestellt, weil MIC in
 Zweierverduennungen gemessen wird und damit multiplikativ skaliert.
 
-Je Spezies sind die Peptid-Spezies-Paare in drei Baender geteilt, und zwar
-nach ihrer GEMESSENEN MIC: niedrig (hoechstens 8 µM), mittel (8 bis 64 µM)
-und hoch (ueber 64 µM). Innerhalb jedes Bandes stehen nebeneinander die
-gemessene MIC (rot) sowie die Vorhersagen von APEX (tuerkis) und ANIA
-(hellblau) fuer dieselben Peptide. Kasten: Quartile, Linie: Median,
-Antennen: bis 1,5 Interquartilsabstaende; Ausreisser sind nicht gezeichnet.
+Je Spezies sind die Peptid-Spezies-Paare in drei Baender geteilt, und
+zwar nach ihrer GEMESSENEN MIC: niedrig (hoechstens 8 µM), mittel (8 bis
+64 µM) und hoch (ueber 64 µM). Innerhalb jedes Bandes stehen
+nebeneinander die gemessene MIC (rot) sowie die Vorhersagen von APEX
+(tuerkis) und ANIA (hellblau) fuer dieselben Peptide. Kasten: Quartile,
+Linie: Median, Antennen: bis 1,5 Interquartilsabstaende; Ausreisser sind
+nicht gezeichnet.
 
 Gezeigt sind ausschliesslich Messungen mit einem bestimmten Zahlenwert.
-Rechtszensierte Messungen, also jene, die im Labor nur als "groesser als die
-hoechste getestete Konzentration" bestimmt wurden, sind nicht enthalten --
-fuer sie laesst sich kein Wert auftragen. Ihre Anzahl und die Frage, ob die
-Vorhersage ebenfalls oberhalb der Schranke liegt, stehen in Tabelle X und in
-der unteren Zeile von Abbildung Y.
+Rechtszensierte Messungen, also jene, die im Labor nur als "groesser als
+die hoechste getestete Konzentration" bestimmt wurden, sind nicht
+enthalten -- fuer sie laesst sich kein Wert auftragen. Ihre Anzahl und
+die Frage, ob die Vorhersage ebenfalls oberhalb der Schranke liegt,
+stehen in Tabelle X und in der unteren Zeile von Abbildung Y.
 
 Zur Vorsicht bei der Interpretation: die Baender sind nach der Messung
-gebildet, aufgetragen ist die Vorhersage. Dadurch entsteht Regression zur
-Mitte. Das niedrige Band enthaelt bevorzugt Messungen, deren Messrauschen
-nach unten zeigt, weshalb dort jedes Verfahren zu hoch zu liegen scheint,
-und im hohen Band umgekehrt. Dieser Effekt tritt auch bei einem
-fehlerfreien, lediglich verrauschten Verfahren auf und darf nicht als
-Verzerrung des Werkzeugs gelesen werden. Die systematische Abweichung wird
-deshalb nicht aus dieser Abbildung abgelesen, sondern aus Abbildung Y
+gebildet, aufgetragen ist die Vorhersage. Dadurch entsteht Regression
+zur Mitte. Das niedrige Band enthaelt bevorzugt Messungen, deren
+Messrauschen nach unten zeigt, weshalb dort jedes Verfahren zu hoch zu
+liegen scheint, und im hohen Band umgekehrt. Dieser Effekt tritt auch
+bei einem fehlerfreien, lediglich verrauschten Verfahren auf und darf
+nicht als Verzerrung des Werkzeugs gelesen werden. Die systematische
+Abweichung wird deshalb nicht aus dieser Abbildung abgelesen, sondern
+aus Abbildung Y
 (Streudiagramm) und Tabelle X."""
 
+
+# === 2 Helfer-Funktionen ===
 
 def _aus_dbaasp(pfad: Path | None = None) -> pd.DataFrame:
     """DBAASP-Messungen auf das gemeinsame Schema bringen."""
@@ -104,8 +118,8 @@ def _aus_dbaasp(pfad: Path | None = None) -> pd.DataFrame:
 def _aus_dramp(pfad: Path | None = None) -> pd.DataFrame:
     """DRAMP-Messungen auf das gemeinsame Schema bringen.
 
-    baue_vergleich_csv hat schon auf linear, L-Stereochemie, N-Terminus frei
-    und C-Terminus frei/amidiert gefiltert.
+    baue_vergleich_csv hat schon auf linear, L-Stereochemie, N-Terminus
+    frei und C-Terminus frei/amidiert gefiltert.
     """
     d = pd.read_csv(Path(pfad or DB_EXTERN_DIR / "dramp_vergleich.csv"))
     return pd.DataFrame({
@@ -125,17 +139,18 @@ def _aus_dramp(pfad: Path | None = None) -> pd.DataFrame:
 def _aggregiere(gruppe: pd.DataFrame) -> pd.Series:
     """Eine Zeile je (Sequenz, Spezies) aus mehreren Messungen.
 
-    Median ueber log10(MIC) der unzensierten Messungen. Median statt Mittel,
-    weil MIC-Werte aus verschiedenen Laboren weit streuen; log, weil die
-    Messung in Zweierverduennungen laeuft.
+    Median ueber log10(MIC) der unzensierten Messungen. Median statt
+    Mittel, weil MIC-Werte aus verschiedenen Laboren weit streuen; log,
+    weil die Messung in Zweierverduennungen laeuft.
 
-    Gibt es keine unzensierte Messung, wird die zensierte uebernommen und die
-    Richtung in `zensur` behalten -- das Peptid faellt also nicht raus, nur
-    weil nur eine Schranke bekannt ist.
+    Gibt es keine unzensierte Messung, wird die zensierte uebernommen
+    und die Richtung in `zensur` behalten, das Peptid faellt also nicht
+    raus, nur weil nur eine Schranke bekannt ist.
 
-    `spanne` ist das Verhaeltnis groesster zu kleinster unzensierter Messung.
-    Das ist das Messrauschen derselben Sequenz zwischen Laboren und damit die
-    Obergrenze dessen, was ein Praediktor ueberhaupt treffen kann.
+    `spanne` ist das Verhaeltnis groesster zu kleinster unzensierter
+    Messung. Das ist das Messrauschen derselben Sequenz zwischen Laboren
+    und damit die Obergrenze dessen, was ein Praediktor ueberhaupt
+    treffen kann.
     """
     unz = gruppe[(gruppe["zensur"] == "=") & gruppe["mic_um"].notna()]
     if len(unz):
@@ -172,14 +187,14 @@ def baue_tool_val(
 
     Filter, der Reihe nach:
         1. nur die drei Spezies, die ANIA und APEX gemeinsam haben
-        2. nur kanonische Grossbuchstaben -- das schliesst X und die
-           klein geschriebenen D-Aminosaeuren aus DBAASP automatisch aus,
-           deshalb VOR dem Grossschreiben pruefen
+        2. nur kanonische Grossbuchstaben, das schliesst X und die
+           klein geschriebenen D-Aminosaeuren aus DBAASP automatisch
+           aus, deshalb VOR dem Grossschreiben pruefen
         3. N-Terminus frei; C-Terminus frei oder amidiert
         4. Laenge min_len..max_len (APEX kann nichts darueber)
 
-    Amidierung bleibt in den Daten und bekommt die Spalte `c_amidiert`. Sie macht
-    bei DRAMP zwei Drittel der Daten aus.
+    Amidierung bleibt in den Daten und bekommt die Spalte `c_amidiert`.
+    Sie macht bei DRAMP zwei Drittel der Daten aus.
 
     Returns:
         DataFrame mit sequence, species, mic_mess, zensur, n_mess,
@@ -202,7 +217,8 @@ def baue_tool_val(
     n5 = len(roh)
 
     # Spalten VOR dem apply auswaehlen: so stellt sich die Frage nach
-    # include_groups gar nicht erst, die je nach pandas-Version anders heisst.
+    # include_groups gar nicht erst, die je nach pandas-Version
+    # anders heisst.
     df = (roh.groupby(["sequence", "species"], sort=True)
              [["zensur", "mic_um", "quelle", "c_amidiert"]]
              .apply(_aggregiere)
@@ -213,7 +229,10 @@ def baue_tool_val(
         bins=[g[0] for g in MIC_BAENDER] + [MIC_BAENDER[-1][1]],
         labels=[g[2] for g in MIC_BAENDER], right=True, include_lowest=True)
 
-    torres = pd.read_csv(Path(torres_csv or TRACKED_DIR / "torres_train_sequences.csv"))
+    torres = pd.read_csv(
+    Path(
+        torres_csv or TRACKED_DIR /
+         "torres_train_sequences.csv"))
     df["in_torres_train"] = df["sequence"].isin(
         set(torres["sequence"].astype(str).str.upper()))
 
@@ -232,11 +251,12 @@ def baue_tool_val(
     print(f"[tool_val] Baender: {df['mic_band'].value_counts().to_dict()}")
     s = df["spanne"].dropna()
     if len(s):
-        print(f"[tool_val] Messrauschen (max/min je Peptid-Spezies, n={len(s)}): "
+        print(f"[tool_val] Messrauschen (max/min je Peptid-Spezies, "
+              f"n={len(s)}): "
               f"Median {s.median():.1f}x, 90. Perzentil {s.quantile(.9):.1f}x")
 
-    # Nach eval_sets, nicht nach extern: extern haelt die Auszuege aus den
-    # Datenbanken, hier liegt ein fertiger Bewertungsdatensatz.
+    # Nach eval_sets, nicht nach extern: extern haelt die Auszuege aus
+    # den Datenbanken, hier liegt ein fertiger Bewertungsdatensatz.
     ziel = Path(out_csv) if out_csv else EVAL_SET_DIR / "tool_val.csv"
     ziel.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(ziel, index=False)
@@ -257,16 +277,15 @@ def schreibe_ania_fasta(df: pd.DataFrame, out_fasta: Path) -> Path:
     return out_fasta
 
 
-# ---------------------------------------------------------------------------
-# Vorhersagen anhaengen
-# ---------------------------------------------------------------------------
+# === 3 Vorhersagen anhaengen ===
 
 def ergaenze_apex(df: pd.DataFrame, cfg=None) -> pd.DataFrame:
-    """APEX ueber die eindeutigen Sequenzen, je Spezies geometrisch gemittelt.
+    """APEX ueber die eindeutigen Sequenzen, je Spezies
+    geometrisch gemittelt.
 
-    APEX sagt je Stamm vorher, gemessen wird je spezies. Zusammengefasst wird
-    geometrisch (siehe APEX_STAEMME). Gerechnet wird einmal je eindeutiger
-    Sequenz.
+    APEX sagt je Stamm vorher, gemessen wird je spezies. Zusammengefasst
+    wird geometrisch (siehe APEX_STAEMME). Gerechnet wird einmal je
+    eindeutiger Sequenz.
     """
     from aguirre.config import Config
     from aguirre.evaluation import baue_scorer
@@ -289,7 +308,9 @@ def ergaenze_apex(df: pd.DataFrame, cfg=None) -> pd.DataFrame:
                                   "mic_apex": geom}))
     aus = df.merge(pd.concat(lang, ignore_index=True),
                    on=["sequence", "species"], how="left")
-    print(f"[tool_val] APEX: {int(aus['mic_apex'].notna().sum())} von {len(aus)} Zeilen")
+    print(
+        f"[tool_val] APEX: {int(aus['mic_apex'].notna().sum())} von "
+        f"{len(aus)} Zeilen")
     return aus
 
 
@@ -305,12 +326,12 @@ def ergaenze_ania(df: pd.DataFrame, ania_csv: Path,
     Die Spezies werden ueber Teilstrings zugeordnet (coli, aureus,
     aeruginosa)
 
-    EINHEIT: ANIA gibt LOG MIC aus, nicht MIC -- die Spaltenkoepfe der
-    Tabelle verschweigen es, die Achsenbeschriftung der Weboberflaeche nennt
-    "(log MIC)". log_basis=10 rechnet zurueck. 
+    EINHEIT: ANIA gibt LOG MIC aus, nicht MIC, die Spaltenkoepfe der
+    Tabelle verschweigen es, die Achsenbeschriftung der Weboberflaeche
+    nennt "(log MIC)". log_basis=10 rechnet zurueck.
 
-    log_basis=None nimmt die Spalten unveraendert, falls das Webtool sein
-    Format aendert.
+    log_basis=None nimmt die Spalten unveraendert, falls das Webtool
+    sein Format aendert.
     """
     a = pd.read_csv(Path(ania_csv))
     if seq_spalte is None:
@@ -343,7 +364,8 @@ def ergaenze_ania(df: pd.DataFrame, ania_csv: Path,
     aus = df.merge(lang.drop_duplicates(subset=["sequence", "species"]),
                    on=["sequence", "species"], how="left")
     basis = "roh" if log_basis is None else f"{log_basis:g}**x zurueckgerechnet"
-    print(f"[tool_val] ANIA: {int(aus['mic_ania'].notna().sum())} von {len(aus)} "
+    print(f"[tool_val] ANIA: {int(aus['mic_ania'].notna().sum())} von "
+          f"{len(aus)} "
           f"Zeilen, {basis}")
     if log_basis is not None:
         g = aus["mic_ania"].dropna()
@@ -352,9 +374,7 @@ def ergaenze_ania(df: pd.DataFrame, ania_csv: Path,
     return aus
 
 
-# ---------------------------------------------------------------------------
-# Bayes: wie stark weicht ein Praediktor systematisch ab?
-# ---------------------------------------------------------------------------
+# === 4 Bayes: wie stark weicht ein Praediktor systematisch ab? ===
 
 def residuen(df: pd.DataFrame, pred_spalte: str) -> pd.DataFrame:
     """log10(Vorhersage) - log10(Messung), mit Zensurrichtung.
@@ -364,8 +384,8 @@ def residuen(df: pd.DataFrame, pred_spalte: str) -> pd.DataFrame:
         "<1"    wahre MIC kleiner   -> wahres Residuum groesser als beobachtet
 
     Die Richtung dreht sich also um, weil die Messung im Nenner steht.
-    "~" ist der Mittelwert einer angegebenen Spanne und zaehlt als beobachtet.
-    "?" faellt raus.
+    "~" ist der Mittelwert einer angegebenen Spanne und zaehlt als
+    beobachtet. "?" faellt raus.
     """
     d = df[df[pred_spalte].notna() & df["mic_mess"].notna()
            & (df[pred_spalte] > 0) & (df["mic_mess"] > 0)].copy()
@@ -378,20 +398,22 @@ def residuen(df: pd.DataFrame, pred_spalte: str) -> pd.DataFrame:
 def posterior_gitter(r: np.ndarray, art: np.ndarray, nu: int = 4,
                      mu_bereich: tuple[float, float] | None = None,
                      n_mu: int = 401, n_sigma: int = 241) -> dict:
-    """Posterior fuer Lage mu und Streuung sigma der Residuen, auf einem Gitter.
+    """Posterior fuer Lage mu und Streuung sigma der Residuen, auf
+    einem Gitter.
 
-    Zwei Parameter, also ist ein Gitter exakt. Ein MCMC-Sampler ist hier nicht nötig
-    Die Konvergenzdiagnostik ist damit reproduzierbar.
+    Zwei Parameter, also ist ein Gitter exakt. Ein MCMC-Sampler ist hier
+    nicht noetig Die Konvergenzdiagnostik ist damit reproduzierbar.
 
     Likelihood ist Student-t mit nu=4 statt Normal: MIC-Residuen haben
     schwere Raender (ein Praediktor liegt gelegentlich um Faktor 1000
     daneben), und eine Normalverteilung liesse ihre Lage von solchen
     Ausreissern ziehen.
 
-    
+
     Returns:
-        dict mit mu (Gitter), post (Randposterior von mu), p_ueberschaetzt
-        (P(mu>0)), median, hdi89, faktor (10**median) und faktor_hdi.
+        dict mit mu (Gitter), post (Randposterior von mu),
+        p_ueberschaetzt (P(mu>0)), median, hdi89, faktor (10**median)
+        und faktor_hdi.
     """
     from scipy import stats
 
@@ -400,10 +422,16 @@ def posterior_gitter(r: np.ndarray, art: np.ndarray, nu: int = 4,
     if len(r) < 3:
         raise ValueError("Zu wenige Punkte fuer einen Posterior.")
 
-    # Gitter an die Daten legen. MAD statt Standardabweichung, damit einzelne
-    # Ausreisser das Fenster nicht aufblasen.
+    # Gitter an die Daten legen. MAD statt Standardabweichung, damit
+    # einzelne Ausreisser das Fenster nicht aufblasen.
     zentrum = float(np.median(r))
-    streu = float(1.4826 * np.median(np.abs(r - zentrum))) or float(np.std(r)) or 0.1
+    streu = float(
+    1.4826 *
+    np.median(
+        np.abs(
+            r -
+            zentrum))) or float(
+                np.std(r)) or 0.1
     se = streu / np.sqrt(len(r))
     halb = max(12.0 * se, 0.25)
     mu = (np.linspace(*mu_bereich, n_mu) if mu_bereich
@@ -414,9 +442,10 @@ def posterior_gitter(r: np.ndarray, art: np.ndarray, nu: int = 4,
     gruppen = [(r[art == k], z) for k, z in
                (("beob", None), ("obergrenze", "cdf"), ("untergrenze", "sf"))]
 
-    # Ueber sigma schleifen statt ein (n, n_mu, n_sigma)-Array zu bauen.
-    # Bei 3000 Punkten und diesem Gitter waeren das 2,3 GB; so bleibt es bei
-    # n x n_mu je Schritt. Kostet etwas Zeit, dafuer laeuft es ueberhaupt.
+    # Ueber sigma schleifen statt ein (n, n_mu, n_sigma)-Array zu
+    # bauen. Bei 3000 Punkten und diesem Gitter waeren das 2,3 GB; so
+    # bleibt es bei n x n_mu je Schritt. Kostet etwas Zeit, dafuer
+    # laeuft es ueberhaupt.
     for j, s in enumerate(sigma):
         spalte = 0.0
         for werte, z in gruppen:
@@ -458,7 +487,8 @@ def _spearman(teil: pd.DataFrame, pred_spalte: str) -> float:
     from scipy import stats
     if len(teil) < 3:
         return float("nan")
-    return float(stats.spearmanr(teil[pred_spalte], teil["mic_mess"]).statistic)
+    return float(stats.spearmanr(
+        teil[pred_spalte], teil["mic_mess"]).statistic)
 
 
 def _spearman_r(teil: pd.DataFrame) -> float:
@@ -472,7 +502,8 @@ def bayes_tabelle(df: pd.DataFrame,
                   pred_spalten: tuple[str, ...] = ("mic_apex", "mic_ania"),
                   nur_unmodifiziert: bool = False,
                   out_csv: Path | None = None) -> pd.DataFrame:
-    """Je Spezies und Werkzeug: um welchen Faktor wird systematisch verfehlt?
+    """Je Spezies und Werkzeug: um welchen Faktor wird
+    systematisch verfehlt?
 
     """
     basis = df[~df["c_amidiert"]] if nur_unmodifiziert else df
@@ -491,7 +522,8 @@ def bayes_tabelle(df: pd.DataFrame,
             # daneben, nicht in den Faktor.
             p = posterior_gitter(teil["r"].to_numpy(), teil["art"].to_numpy())
             zens = alle[alle["art"] == "obergrenze"]
-            quote = float((zens[spalte] > zens["mic_mess"]).mean()) if len(zens) else float("nan")
+            quote = float((zens[spalte] > zens["mic_mess"]).mean()) if len(
+                zens) else float("nan")
             zeilen.append({
                 "werkzeug": spalte.replace("mic_", ""),
                 "species": spezies,
@@ -503,12 +535,13 @@ def bayes_tabelle(df: pd.DataFrame,
                 "hdi89_oben": round(p["faktor_hdi"][1], 2),
                 "p_ueberschaetzt": round(p["p_ueberschaetzt"], 3),
                 # Spearman zwischen Vorhersage und Messung, nur auf den
-                # UNZENSIERTEN Punkten -- bei zensierten ist der wahre Wert
-                # unbekannt, ein Rang also nicht bestimmbar.
+                # unzensierten Punkten: bei zensierten ist der wahre
+                # Wert unbekannt, ein Rang also nicht bestimmbar.
                 "spearman": round(_spearman(teil, spalte), 2),
-                # Haengt der Fehler vom MIC-Niveau ab? Wenn ja, ist das
-                # Weglassen der zensierten Punkte selektiv und der Faktor
-                # verschoben. Nahe 0 heisst: Weglassen ist unbedenklich.
+                # Haengt der Fehler vom MIC-Niveau ab? Wenn ja, ist
+                # das Weglassen der zensierten Punkte selektiv und
+                # der Faktor verschoben. Nahe 0 heisst: Weglassen
+                # ist unbedenklich.
                 "r_vs_mess": round(_spearman_r(teil), 2),
             })
     tab = pd.DataFrame(zeilen)
@@ -520,9 +553,7 @@ def bayes_tabelle(df: pd.DataFrame,
     return tab
 
 
-# ---------------------------------------------------------------------------
-# Plots
-# ---------------------------------------------------------------------------
+# === 5 Plots ===
 
 def _speichere(fig, out: Path, dpi: int, cfg) -> None:
     """Abbildung sichern
@@ -531,7 +562,7 @@ def _speichere(fig, out: Path, dpi: int, cfg) -> None:
     if not out.parent.exists():
         if not out.parent.parent.exists():
             raise FileNotFoundError(
-                f"{out.parent.parent} gibt es nicht -- Pfad pruefen. "
+                f"{out.parent.parent} gibt es nicht -> Pfad pruefen. "
                 "Die Abbildungen gehoeren nach PROJECT_ROOT/Ausarbeitung/"
                 "abbildungen, nicht unter wrath_of_god.")
         out.parent.mkdir()
@@ -539,7 +570,8 @@ def _speichere(fig, out: Path, dpi: int, cfg) -> None:
     print(f"[tool_val] geschrieben: {out} ({dpi} dpi)")
 
 
-def _waehle_farben(farben, n: int, standard_index: tuple[int, ...], cfg) -> list[str]:
+def _waehle_farben(
+    farben, n: int, standard_index: tuple[int, ...], cfg) -> list[str]:
     """Farben aufloesen: entweder die uebergebenen oder die Vorgabe.
 
     """
@@ -556,15 +588,16 @@ def plot_baender(df: pd.DataFrame,
                  pred_spalten: tuple[str, ...] = ("mic_apex", "mic_ania"),
                  farben=None, zensur_kasten: bool = False,
                  out: Path | None = None, dpi: int = 400):
-    """Drei Achsen (Spezies), je drei MIC-Baender, je Band ein Kasten pro Quelle.
+    """Drei Achsen (Spezies), je drei MIC-Baender, je Band ein Kasten
+    pro Quelle.
 
     Args:
-        farben: eine Farbe je Reihe, Messung zuerst. 
-        zensur_kasten: Angaben zu den rechtszensierten Messungen unter jede
-            Achse setzen. Default aus -- dieselbe Information steht in
-            bayes_tabelle (Spalten n_zensiert, treffer_zensiert) und in der
-            unteren Zeile von plot_scatter, und dreimal dasselbe macht die
-            Abbildung nur unruhig.
+        farben: eine Farbe je Reihe, Messung zuerst. zensur_kasten:
+        Angaben zu den rechtszensierten Messungen unter jede
+            Achse setzen. Default aus, dieselbe Information steht in
+            bayes_tabelle (Spalten n_zensiert, treffer_zensiert) und in
+            der unteren Zeile von plot_scatter, und dreimal dasselbe
+            macht die Abbildung nur unruhig.
 
     """
     import matplotlib.pyplot as plt
@@ -573,8 +606,8 @@ def plot_baender(df: pd.DataFrame,
     cfg = Config()
     
     reihen = ["mic_mess", *[s for s in pred_spalten if s in df.columns]]
-    # Eine Farbe je Reihe, gemessen zuerst. Vorgabe: Rot fuer die Messung,
-    # dann die beiden Gruentoene fuer die Werkzeuge.
+    # Eine Farbe je Reihe, gemessen zuerst. Vorgabe: Rot fuer die
+    # Messung, dann die beiden Gruentoene fuer die Werkzeuge.
     farben = _waehle_farben(farben, len(reihen), (0, 1, 2, 3, 4, 5), cfg)
     labels = [g[2] for g in MIC_BAENDER]
     # Tickbeschriftung aus den Zahlen bauen, nicht aus dem Labeltext: so
@@ -590,9 +623,10 @@ def plot_baender(df: pd.DataFrame,
         else:
             ticks.append(f"{kurz}\n{lo:g}–{hi:g} µM")
 
-    # Nur Messungen mit echtem Zahlenwert. Bei einer rechtszensierten Zeile
-    # ist mic_mess die Schranke, nicht die Messung -- sie als Zahl in einen
-    # Boxplot zu legen, waere derselbe Fehler, den beim Faktor vermieden wird.
+    # Nur Messungen mit echtem Zahlenwert. Bei einer rechtszensierten
+    # Zeile ist mic_mess die Schranke, nicht die Messung, sie als Zahl
+    # in einen Boxplot zu legen, waere derselbe Fehler, den beim Faktor
+    # vermieden wird.
     unzensiert = df[df["zensur"].isin(["=", "~"])]
     weg = len(df) - len(unzensiert)
     if weg:
@@ -627,7 +661,7 @@ def plot_baender(df: pd.DataFrame,
             continue
 
         zeilen = ["rechtszensierte Messungen (>Schranke):",
-                  "Anteil mit Vorhersage ebenfalls darüber"]
+                  "Anteil mit Vorhersage ebenfalls darueber"]
         for (lo, hi, band), kurz in zip(MIC_BAENDER, ticks):
             voll = df[df["species"] == spezies]
             z = voll[(voll["mic_band"] == band) & (voll["zensur"] == ">")]
@@ -652,7 +686,8 @@ def plot_baender(df: pd.DataFrame,
                loc="upper right", ncol=len(reihen), frameon=False)
     fig.suptitle("Vorhergesagte gegen gemessene MIC, nach Bändern der "
                  "gemessenen MIC", fontsize=12)
-    # Unten Platz lassen fuer die zweizeiligen Ticks und die Zensurkaesten.
+    # Unten Platz lassen fuer die zweizeiligen Ticks und
+    # die Zensurkaesten.
     fig.tight_layout(rect=(0, 0.19 if zensur_kasten else 0.0, 1, 0.96))
     if out:
         _speichere(fig, Path(out), dpi, cfg)
@@ -663,26 +698,29 @@ def plot_scatter(df: pd.DataFrame,
                  pred_spalten: tuple[str, ...] = ("mic_apex", "mic_ania"),
                  farben=None,
                  out: Path | None = None, dpi: int = 400):
-    """Vorhergesagt gegen gemessen, 2 x 3: oben unzensiert, unten zensiert.
+    """Vorhergesagt gegen gemessen, 2 x 3: oben unzensiert,
+    unten zensiert.
 
     Die Abbildung ohne das Regressions-zur-Mitte-Artefakt der Baender.
 
     Der Abstand zur
-    Winkelhalbierenden ist der Fehler -- daraus kommt der Faktor. 
+    Winkelhalbierenden ist der Fehler, daraus kommt der Faktor.
 
     Args:
         farben: eine Farbe je Eintrag in pred_spalten. Default sind die
-            beiden Gruentoene aus cfg.plot_farben (Index 1 und 2), dieselbe
-            Zuordnung wie in plot_baender.
+            beiden Gruentoene aus cfg.plot_farben (Index 1 und 2),
+            dieselbe Zuordnung wie in plot_baender.
     """
     import matplotlib.pyplot as plt
     from aguirre.config import Config
 
     cfg = Config()
     spalten = [s for s in pred_spalten if s in df.columns]
-    # Vorgabe: die beiden Gruentoene, dieselbe Zuordnung wie in plot_baender,
-    # damit ein Werkzeug ueber alle Abbildungen seine Farbe behaelt.
-    farben = dict(zip(spalten, _waehle_farben(farben, len(spalten), (1, 2), cfg)))
+    # Vorgabe: die beiden Gruentoene, dieselbe Zuordnung wie in
+    # plot_baender, damit ein Werkzeug ueber alle Abbildungen seine
+    # Farbe behaelt.
+    farben = dict(zip(spalten, _waehle_farben(
+        farben, len(spalten), (1, 2), cfg)))
     tab = bayes_tabelle(df, tuple(spalten))
 
     g = df[["mic_mess", *spalten]].to_numpy(dtype=float)

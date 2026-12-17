@@ -1,4 +1,4 @@
-"""dbaasp.py -- Rohabruf der DBAASP-API.
+"""dbaasp: Rohabruf der DBAASP-API.
 
 Die API hat zwei Stufen, weil die Listenantwort KEINE Aktivitaetsdaten
 enthaelt (geprueft 2026-11-24):
@@ -6,11 +6,14 @@ enthaelt (geprueft 2026-11-24):
     Stufe 1  /peptides?limit=&offset=   -> Metadaten, 25 542 Eintraege
     Stufe 2  /peptides/<id>             -> Details inkl. targetActivities
 
-Stufe 1 serverseitig auf Zielspezies eingeschraenkt werden 
-(siehe ZIELSPEZIES) -- interessant, da
-Stufe 2 ein Request pro Peptid kostet.
+Stufe 1 serverseitig auf Zielspezies eingeschraenkt werden (siehe
+ZIELSPEZIES) interessant, da Stufe 2 ein Request pro Peptid kostet.
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import json
@@ -23,12 +26,15 @@ from typing import Iterable, Sequence
 import pandas as pd
 import requests
 
+# Aus Projekt:
 from aguirre.config import DB_CACHE_DIR, DB_EXTERN_DIR
+
+
+# === 1 Pfade ===
 
 BASIS_URL = "https://dbaasp.org/peptides"
 DBAASP_DIR = DB_CACHE_DIR / "dbaasp"
 DETAIL_DIR = DBAASP_DIR / "detail"
-
 
 KONTAKT = os.environ.get("AGUIRRE_CONTACT", "")
 USER_AGENT = f"aguirre-fue/0.1 ({KONTAKT})" if KONTAKT else "aguirre-fue/0.1"
@@ -36,9 +42,9 @@ USER_AGENT = f"aguirre-fue/0.1 ({KONTAKT})" if KONTAKT else "aguirre-fue/0.1"
 TIMEOUT_S = 30
 VERSUCHE = 3
 
-# Die Spezies, die APEX (11 Staemme) und ANIA (3 Spezies) abdecken. Nur fuer
-# diese ist ein Vergleich gemessener gegen vorhergesagter MIC ueberhaupt
-# moeglich -- alles andere ist Ballast in Stufe 2.
+# Die Spezies, die APEX (11 Staemme) und ANIA (3 Spezies) abdecken. Nur
+# fuer diese ist ein Vergleich gemessener gegen vorhergesagter MIC
+# ueberhaupt moeglich -- alles andere ist Ballast in Stufe 2.
 ZIELSPEZIES = (
     "Escherichia coli",
     "Staphylococcus aureus",
@@ -50,12 +56,11 @@ ZIELSPEZIES = (
 )
 
 
-# ---------------------------------------------------------------------------
-# 1. Transport
-# ---------------------------------------------------------------------------
+# === 2 Transport ===
 
 def _get(url: str, params: dict | None = None) -> requests.Response:
-    """GET mit Retry -- aber nur bei Fehlern, die sich von selbst erledigen.
+    """GET mit Retry -- aber nur bei Fehlern, die sich von
+    selbst erledigen.
 
     """
     for versuch in range(1, VERSUCHE + 1):
@@ -63,7 +68,9 @@ def _get(url: str, params: dict | None = None) -> requests.Response:
             antwort = requests.get(
                 url,
                 params=params,
-                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                headers={
+    "User-Agent": USER_AGENT,
+     "Accept": "application/json"},
                 timeout=TIMEOUT_S,
             )
         except (requests.Timeout, requests.ConnectionError) as fehler:
@@ -95,9 +102,7 @@ def _schreibe_roh(pfad: Path, inhalt: bytes) -> None:
     pfad.write_bytes(inhalt)
 
 
-# ---------------------------------------------------------------------------
-# 2. Einzelabrufe
-# ---------------------------------------------------------------------------
+# === 3 Einzelabrufe ===
 
 def hole_seite(
     limit: int = 200,
@@ -112,7 +117,8 @@ def hole_seite(
         offset: Startposition in der Gesamtliste.
         zusatz: Weitere Query-Parameter, z.B.
             {"targetSpecies.value": "Escherichia coli"}.
-        roh_pfad: Wenn gesetzt, Antwort-Bytes vor dem Parsen dorthin schreiben.
+        roh_pfad: Wenn gesetzt, Antwort-Bytes vor dem Parsen
+        dorthin schreiben.
 
     Returns:
         dict mit den Keys "data" (Liste der Eintraege) und "totalCount".
@@ -132,8 +138,8 @@ def hole_detail(
 ) -> dict:
     """Den Detaildatensatz eines Peptids (Stufe 2).
 
-    Hier liegen targetActivities (MIC) und hemoliticCytotoxicActivities --
-    in der Listenantwort stehen sie nicht.
+    Hier liegen targetActivities (MIC) und hemoliticCytotoxicActivities
+    -- in der Listenantwort stehen sie nicht.
     """
     antwort = _get(f"{BASIS_URL}/{peptid_id}")
     if roh_pfad is not None:
@@ -141,9 +147,8 @@ def hole_detail(
     return antwort.json()
 
 
-# ---------------------------------------------------------------------------
-# 3. Stufe 1: Listen in den Cache
-# ---------------------------------------------------------------------------
+
+# === 4 Stufe 1: Listen in den Cache ===
 
 def hole_liste(
     limit: int = 200,
@@ -152,18 +157,20 @@ def hole_liste(
     zusatz: dict | None = None,
     unterordner: str = "liste",
 ) -> int:
-    """Holt alle Seiten einer Listenabfrage und legt jede einzeln im Cache ab.
+    """Holt alle Seiten einer Listenabfrage und legt jede einzeln im
+    Cache ab.
 
-    Eine Datei pro Seite unter DBAASP_DIR/<unterordner>/offset_<offset>.json.
-    Damit ist Fortsetzen trivial: eine fehlende Datei ist eine fehlende Seite.
+    Eine Datei pro Seite unter
+    DBAASP_DIR/<unterordner>/offset_<offset>.json. Damit ist Fortsetzen
+    trivial: eine fehlende Datei ist eine fehlende Seite.
 
     Args:
         limit: Eintraege pro Seite. Liefert der Server weniger als
             angefordert, wird gewarnt: dann kappt er still.
-        pause_s: Pause zwischen echten Abrufen, nicht beim Cache-Treffer.
-        neu: True laedt auch vorhandene Seiten neu.
-        zusatz: Zusaetzliche Query-Parameter (Filter).
-        unterordner: Eigener Cache-Ordner pro Abfrage.
+        pause_s: Pause zwischen echten Abrufen, nicht beim
+        Cache-Treffer. neu: True laedt auch vorhandene Seiten neu.
+        zusatz: Zusaetzliche Query-Parameter (Filter). unterordner:
+        Eigener Cache-Ordner pro Abfrage.
 
     Returns:
         totalCount laut Server fuer diese Abfrage.
@@ -195,8 +202,9 @@ def hole_liste(
             if total == 0:
                 break
         elif int(seite["totalCount"]) != total:
-            # Wird die DB mitten im Lauf aktualisiert, verschiebt sich die
-            # Zuordnung Offset -> Eintrag. Nicht stillschweigend weiterlaufen.
+            # Wird die DB mitten im Lauf aktualisiert, verschiebt
+            # sich die Zuordnung Offset -> Eintrag. Nicht
+            # stillschweigend weiterlaufen.
             print(f"WARNUNG: totalCount hat sich geaendert ({total} -> "
                   f"{seite['totalCount']}). Offsets koennen verschoben sein.")
 
@@ -204,7 +212,8 @@ def hole_liste(
         if n == 0:
             break
         if n < limit and offset + n < total:
-            print(f"WARNUNG: Seite bei Offset {offset} hat nur {n} von {limit} "
+            print(f"WARNUNG: Seite bei Offset {offset} hat nur {n} von "
+                  f"{limit} "
                   "Eintraegen. Kappt der Server limit?")
 
         offset += limit
@@ -244,7 +253,8 @@ def lade_liste(unterordner: str = "liste") -> pd.DataFrame:
     print(f"[{unterordner}] {len(dateien)} Seiten, {len(df)} Zeilen, "
           f"{n_eindeutig} eindeutige ids, totalCount {total}")
     if total is not None and n_eindeutig != total:
-        print(f"WARNUNG: Differenz {abs(total - n_eindeutig)}. Fehlende Offsets "
+        print(f"WARNUNG: Differenz {abs(total - n_eindeutig)}. Fehlende "
+              f"Offsets "
               "pruefen oder hole_liste(neu=True) fuer die Lueckenseiten.")
 
     return df.drop_duplicates(subset="id").reset_index(drop=True)
@@ -255,18 +265,20 @@ def hole_spezies_listen(
     limit: int = 200,
     pause_s: float = 0.3,
 ) -> pd.DataFrame:
-    """Je Zielspezies eine gefilterte Liste holen und die ids vereinigen.
+    """Je Zielspezies eine gefilterte Liste holen und die
+    ids vereinigen.
 
-    Nur Peptide, die gegen eine der relevanten Spezies getestet wurden, 
+    Nur Peptide, die gegen eine der relevanten Spezies getestet wurden,
     brauchen ueberhaupt einen Detailabruf.
 
-    Jede Spezies bekommt ihren eigenen Cache-Unterordner, damit die
-    Ergebnismengen getrennt bleiben und einzeln nachgeholt werden koennen.
+    Jede Spezies bekommt ihren eigenen Cache-Unterordner, damit
+    die Ergebnismengen getrennt bleiben und einzeln nachgeholt
+    werden koennen.
 
     Returns:
-        DataFrame der vereinigten Treffer (dedupliziert ueber id), mit einer
-        Zusatzspalte "gefunden_fuer" -- den Spezies, unter denen das Peptid
-        auftauchte, als komma-getrennter String.
+        DataFrame der vereinigten Treffer (dedupliziert ueber id), mit
+        einer Zusatzspalte "gefunden_fuer" -- den Spezies, unter denen
+        das Peptid auftauchte, als komma-getrennter String.
     """
     teile: list[pd.DataFrame] = []
     for art in spezies:
@@ -299,7 +311,8 @@ def hole_spezies_listen(
     return df.reset_index()
 
 
-def _terminus_maske(spalte: pd.Series, erlaubt: Iterable[str | None]) -> pd.Series:
+def _terminus_maske(spalte: pd.Series,
+                    erlaubt: Iterable[str | None]) -> pd.Series:
     """Maske fuer erlaubte Terminus-Modifikationen.
     None -> "unmodifiziert". In der Spalte als "NaN".
     """
@@ -310,9 +323,7 @@ def _terminus_maske(spalte: pd.Series, erlaubt: Iterable[str | None]) -> pd.Seri
     return maske
 
 
-# ---------------------------------------------------------------------------
-# 4. Vorfilter zwischen den Stufen
-# ---------------------------------------------------------------------------
+# === 5 Vorfilter zwischen den Stufen ===
 
 def filtere_kandidaten(
     df: pd.DataFrame,
@@ -330,18 +341,19 @@ def filtere_kandidaten(
         Multimere und Multi-Peptide haben mehrere Ketten.
 
     erlaubte_c_termini
-        C-terminale Amidierung (AMD) betrifft rund 11 400 Eintraege, also 44 %.
-        Sie wird nicht verworfen, sondern bleibt als Schichtungsvariable
-        erhalten: APEX und ANIA sehen die Modifikation nicht, waren aber selbst
-        auf DBAASP-Daten mit genau dieser Modifikation trainiert.
-        Exotische Modifikationen (PEA, EN, PUT, je rund 36 Eintraege) fliegen raus.
+        C-terminale Amidierung (AMD) betrifft rund 11 400 Eintraege,
+        also 44 %. Sie wird nicht verworfen, sondern bleibt als
+        Schichtungsvariable erhalten: APEX und ANIA sehen die
+        Modifikation nicht, waren aber selbst auf DBAASP-Daten mit genau
+        dieser Modifikation trainiert. Exotische Modifikationen (PEA,
+        EN, PUT, je rund 36 Eintraege) fliegen raus.
 
     erlaubte_n_termini
         None heisst: nicht filtern. Erst die value_counts ansehen.
 
     min_len / max_len
-        sequenceLength fehlt bei rund 200 Eintraegen und ist bei einigen 0 
-        Die Obergrenze 50 entspricht dem Bereich, in dem
+        sequenceLength fehlt bei rund 200 Eintraegen und ist bei
+        einigen 0 Die Obergrenze 50 entspricht dem Bereich, in dem
         Aguirre generiert.
 
     Returns:
@@ -375,21 +387,21 @@ def filtere_kandidaten(
     return out.reset_index(drop=True)
 
 
-# ---------------------------------------------------------------------------
-# 5. Stufe 2: Details in den Cache
-# ---------------------------------------------------------------------------
+# === 6 Stufe 2: Details in den Cache ===
 
 def hole_details(
     ids: Sequence[int | str],
     pause_s: float = 0.3,
     neu: bool = False,
 ) -> dict[str, int]:
-    """Holt die Detaildatensaetze der uebergebenen ids, eine Datei je id.
+    """Holt die Detaildatensaetze der uebergebenen ids, eine Datei
+    je id.
 
-    DETAIL_DIR/<id>.json. Fortsetzen ueber Dateiexistenz, wie in Stufe 1.
+    DETAIL_DIR/<id>.json. Fortsetzen ueber Dateiexistenz, wie in
+    Stufe 1.
 
-    Laufzeit: pause_s plus Antwortzeit je Peptid. Bei 8 000 ids und 0,3 s sind
-    das rund 40 Minuten, bei 25 000 ids rund zwei Stunden. 
+    Laufzeit: pause_s plus Antwortzeit je Peptid. Bei 8 000 ids und 0,3
+    s sind das rund 40 Minuten, bei 25 000 ids rund zwei Stunden.
 
     Returns:
         {"geholt": n, "aus_cache": n, "fehlend": n}
@@ -409,8 +421,8 @@ def hole_details(
             try:
                 antwort = _get(f"{BASIS_URL}/{pid}")
             except requests.HTTPError as fehler:
-                # Ein einzelner fehlender Datensatz darf 8000 Abrufe nicht
-                # abbrechen. Zaehlen, melden, weiter.
+                # Ein einzelner fehlender Datensatz darf 8000 Abrufe
+                # nicht abbrechen. Zaehlen, melden, weiter.
                 code = getattr(fehler.response, "status_code", "?")
                 zaehler["fehlend"] += 1
                 print(f"  id {pid}: HTTP {code}, uebersprungen")
@@ -430,9 +442,7 @@ def hole_details(
     return zaehler
 
 
-# ---------------------------------------------------------------------------
-# 6. Parsen: Messungen in lange Form
-# ---------------------------------------------------------------------------
+# === 7 Parsen: Messungen in lange Form ===
 
 _RE_ZAHL = re.compile(r"^\d+(?:\.\d+)?$")
 _RE_BEREICH = re.compile(r"^\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?$")
@@ -440,7 +450,9 @@ _RE_ERSTE_ZAHL = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _nam(v):
-    """name aus einem verschachtelten Feld ziehen, sonst den Wert selbst."""
+    """name aus einem verschachtelten Feld ziehen, sonst den
+    Wert selbst.
+    """
     return v.get("name") if isinstance(v, dict) else v
 
 
@@ -506,10 +518,10 @@ _WASSER = 18.0153
 def mw_aus_sequenz(seq: str | None) -> float | None:
     """Mittleres Molekulargewicht aus der Sequenz, ohne Zusatzpaket.
 
-    Summe der Restmassen plus EIN Wasser: bei jeder Peptidbindung wird ein
-    Wasser abgespalten, bei n Resten also n-1 mal -- uebrig bleibt genau eines.
-    Nicht-kanonische Buchstaben (B, J, O, U, X, Z) -> None, dort ist das MW aus
-    der Sequenz nicht bestimmbar.
+    Summe der Restmassen plus EIN Wasser: bei jeder Peptidbindung wird
+    ein Wasser abgespalten, bei n Resten also n-1 mal -- uebrig bleibt
+    genau eines. Nicht-kanonische Buchstaben (B, J, O, U, X, Z) -> None,
+    dort ist das MW aus der Sequenz nicht bestimmbar.
 
     Terminale Modifikationen sind NICHT beruecksichtigt
     -- unterhalb jeder Relevanz fuer eine MIC-Umrechnung.
@@ -540,17 +552,19 @@ def parse_messungen(
 ) -> pd.DataFrame:
     """Flacht die gecachten Detaildatensaetze in eine lange Tabelle auf.
 
-    Eine Zeile pro Messung. 
+    Eine Zeile pro Messung.
 
-    Einheiten: DBAASP fuehrt in "activity" durchgaengig µg/ml. Geprueft ueber
-    alle 4 560 Peptide.
+    Einheiten: DBAASP fuehrt in "activity" durchgaengig µg/ml. Geprueft
+    ueber alle 4 560 Peptide.
 
     Args:
-        nur_messgroesse: Nur diese activityMeasureGroup behalten. "MIC" ist
+        nur_messgroesse: Nur diese activityMeasureGroup behalten.
+        "MIC" ist
             der Standard; MBC ist bakterizid, IC50 ein anderer Endpunkt,
             MIC50/MIC90 sind Populationsstatistiken -- nicht poolbar.
             None behaelt alles und fuehrt measure als Spalte.
-        out_pfad: Wohin die CSV. None -> DB_EXTERN_DIR/dbaasp_messungen.csv.
+        out_pfad: Wohin die CSV. None ->
+        DB_EXTERN_DIR/dbaasp_messungen.csv.
 
     Returns:
         DataFrame in langer Form, eine Zeile je Messung.
@@ -623,7 +637,8 @@ def parse_messungen(
     df["mw_dbaasp"] = df["peptide_id"].map(
         verhaeltnis.groupby(df["peptide_id"]).median())
 
-    # Sequenz-MW schliesst die Luecken UND kontrolliert die DBAASP-Ableitung.
+    # Sequenz-MW schliesst die Luecken UND kontrolliert
+    # die DBAASP-Ableitung.
     df["mw_sequenz"] = df["sequence"].map(mw_aus_sequenz)
     df["mw"] = df["mw_dbaasp"].fillna(df["mw_sequenz"])
 
@@ -649,6 +664,7 @@ def parse_messungen(
         rel = ((df.loc[beide, "mw_dbaasp"] - df.loc[beide, "mw_sequenz"]).abs()
                / df.loc[beide, "mw_sequenz"])
         print(f"MW-Kontrolle:  relative Abweichung DBAASP gegen Sequenz, "
-              f"Median {rel.median():.2%}, 90%-Quantil {rel.quantile(0.9):.2%}")
+              f"Median {rel.median():.2%}, 90%-Quantil "
+              f"{rel.quantile(0.9):.2%}")
     print(f"geschrieben:   {ziel}")
     return df

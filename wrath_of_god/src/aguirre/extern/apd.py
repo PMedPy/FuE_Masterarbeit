@@ -1,9 +1,9 @@
-"""apd.py -- APD-Sequenzen als Novelty-Referenz.
-Datensatz von APD sind reine, kuratierte, natürliche Sequenzen, keine MIC-Werte.
-Verwendung als Novelty-Referenz fuer max_ident_bekannt
+"""apd: APD-Sequenzen als Novelty-Referenz. Datensatz von APD sind
+reine, kuratierte, natuerliche Sequenzen, keine MIC-Werte. Verwendung
+als Novelty-Referenz fuer max_ident_bekannt
 
-Die Downloads-Seite (https://aps.unmc.edu/downloads) bietet sieben FASTA-
-Dateien, die geschachtelt sind:
+Die Downloads-Seite (https://aps.unmc.edu/downloads) bietet sieben
+FASTA- Dateien, die geschachtelt sind:
 
     naturalAMPs_APD2024a.fasta    3306   <- Obermenge
       animalAMPs_APD2024a.fasta   2580
@@ -13,13 +13,13 @@ Dateien, die geschachtelt sind:
       plantAMPs_APD2024            268
       bacteriaAMPs_APD2024         410
 
-Animal + Plant + Bacteria ergeben 3258 von 3306; der Rest sind Herkuenfte ohne
-eigene Datei.
+Animal + Plant + Bacteria ergeben 3258 von 3306; der Rest sind
+Herkuenfte ohne eigene Datei.
 
--- Stand hier ist APD6
+Stand hier ist APD6
 (01.01.2026, 6309 Peptide).
-
 """
+
 
 from __future__ import annotations
 
@@ -71,15 +71,15 @@ def finde_fasta() -> Path:
 def lese_fasta(pfad: Path) -> list[tuple[str, str]]:
     """Umbruchtoleranter FASTA-Leser.
 
-    aguirre.data.read_fasta erwartet EINE Zeile pro Sequenz und wirft bei
-    umgebrochenen Dateien einen Fehler. Fremd-FASTAs sind haeufig auf 60 oder
-    70 Zeichen umgebrochen, daher hier ein eigener Leser, der die Zeilen
-    eines Eintrags zusammensetzt.
+    aguirre.data.read_fasta erwartet EINE Zeile pro Sequenz und wirft
+    bei umgebrochenen Dateien einen Fehler. Fremd-FASTAs sind haeufig
+    auf 60 oder 70 Zeichen umgebrochen, daher hier ein eigener Leser,
+    der die Zeilen eines Eintrags zusammensetzt.
 
 
     Returns:
-        Liste von (header, sequence) in Dateireihenfolge. Der Header ist ohne
-        das fuehrende ">". Leerzeilen werden uebersprungen.
+        Liste von (header, sequence) in Dateireihenfolge. Der Header ist
+        ohne das fuehrende ">". Leerzeilen werden uebersprungen.
     """
     pfad = Path(pfad)
     if not pfad.is_file():
@@ -123,12 +123,12 @@ def baue_novelty_csv(
     # Die Header sind blanke ">AP00001" ohne Beschreibung
     df["apd_id"] = df["header"].str.split(n=1).str[0]
 
-    # Die Datei von APD beginnt mit einem Pseudo-Header
-    # ">Your search led to 3306 peptides" -- offenbar wird die FASTA serverseitig
-    # ueber dieselbe Suchfunktion erzeugt, und deren Trefferzeile landet als
+    # Die Datei von APD beginnt mit einem Pseudo-Header ">Your search
+    # led to 3306 peptides", offenbar wird die FASTA serverseitig ueber
+    # dieselbe Suchfunktion erzeugt und deren Trefferzeile landet als
     # erster Header in der Datei. Nachgeprueft am Direktdownload von
     # https://aps.unmc.edu/assets/sequences/naturalAMPs_APD2024a.fasta:
-    # 3307 Header fuer 3306 Peptide. 
+    # 3307 Header fuer 3306 Peptide.
     ist_amp = df["apd_id"].str.fullmatch(APD_ID).fillna(False)
     kein_amp = int((~ist_amp).sum())
     df = df[ist_amp].copy()
@@ -151,8 +151,10 @@ def baue_novelty_csv(
     print(f"[apd] Quelle: {quelle}")
     print(f"[apd] {gelesen} Header gelesen -> {kein_amp} ohne APD-Kennung "
           f"verworfen -> {mit_seq} mit Sequenz -> {len(df)} eindeutig")
-    print(f"[apd] nicht-kanonische Sequenzen: {nicht_kanonisch} (bleiben drin)")
+    print(
+        f"[apd] nicht-kanonische Sequenzen: {nicht_kanonisch} (bleiben drin)")
     print(f"[apd] Laenge: Median {df['sequence_length'].median():.0f}, "
-          f"min {df['sequence_length'].min()}, max {df['sequence_length'].max()}")
+          f"min {df['sequence_length'].min()}, max "
+          f"{df['sequence_length'].max()}")
     print(f"[apd] geschrieben: {ziel}")
     return df

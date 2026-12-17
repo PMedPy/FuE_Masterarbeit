@@ -1,22 +1,24 @@
-"""02 -- All-gegen-alle-Suche mit MMseqs2 und Vorfilter der Paare.
+"""02: All-gegen-alle-Suche mit MMseqs2 und Vorfilter der Paare.
 
-Zweiter Schritt. Sucht jede Sequenz gegen jede andere und schreibt die Treffer
-als .m8-Tabelle. Daraus entsteht eine schlanke Paarliste, die nur Paare
-oberhalb des unteren Identitaets-Thresholds behaelt -- das spart in 03
-Rechenzeit und Speicher.
+Zweiter Schritt. Sucht jede Sequenz gegen jede andere und schreibt die
+Treffer als .m8-Tabelle. Daraus entsteht eine schlanke Paarliste, die
+nur Paare oberhalb des unteren Identitaets-Thresholds behaelt, das spart
+in 03 Rechenzeit und Speicher.
 
 IN  : data/all19K_unclustered.faa
-OUT : data/all19K_hits.m8        (~1,0 GB -- nicht im Git)
-      data/pairs_slim.parquet    (~67 MB  -- nicht im Git)
+OUT : data/all19K_hits.m8        (~1,0 GB -> nicht im Git)
+      data/pairs_slim.parquet    (~67 MB  -> nicht im Git)
 
-Parameter: in Zelle 2 explizit gesetzt statt als Default in data.py versteckt.
-           Sie bestimmen, welche Sequenzen als aehnlich gelten, und damit den
-           gesamten Split.
-           Plus lower_seq2_threshold (Config) als Vorfilter der Paare.
-           
+Parameter: in Zelle 2 explizit gesetzt statt als Default in
+data.py versteckt.
+           Sie bestimmen, welche Sequenzen als aehnlich gelten, und
+           damit den gesamten Split. Plus lower_seq2_threshold (Config)
+           als Vorfilter der Paare.
 """
 
-# %% ==0 Importe==
+
+# === 0 Importe ===
+
 # Extern:
 import shutil
 import sys
@@ -29,7 +31,9 @@ from aguirre.config import DATA_DIR, TMP_DIR, Config
 
 cfg = Config()
 
-# %% ==1 Pfade und Vorbedingungen==
+
+# === 1 Pfade und Vorbedingungen ===
+
 FASTA_PATH   = DATA_DIR / "all19K_unclustered.faa"
 M8_PATH      = DATA_DIR / "all19K_hits.m8"
 PARQUET_PATH = DATA_DIR / "pairs_slim.parquet"
@@ -39,35 +43,43 @@ FORCE = False   # True: m8 und Parquet neu bauen (~20 min, ~1 GB)
 # Binary pruefen, bevor gerechnet wird.
 if shutil.which("mmseqs") is None:
     sys.exit(
-        "mmseqs nicht gefunden. Installation (bewusst nicht in environment.yml,\n"
-        "siehe Kommentar dort -- Conda-Variante kollidiert mit PyTorchs libomp):\n"
+        "mmseqs nicht gefunden. Installation (bewusst nicht in "
+        "environment.yml,\n"
+        "siehe Kommentar dort -- Conda-Variante kollidiert mit PyTorchs "
+        "libomp):\n"
         "  macOS : brew install mmseqs2\n"
         "  Linux : https://github.com/soedinglab/MMseqs2/releases\n"
         "Pruefen: mmseqs version"
     )
 
-# %% ==2 MMseqs2-Suche==
+
+# === 2 MMseqs2-Suche ===
 
 MMSEQS_PARAMS = dict(
     sensitivity      = 7.5,     # -s  hoch = empfindlicher, findet auch entfernte Verwandte
-    evalue           = 10000,   # -e  absichtlich permissiv; gefiltert wird spaeter ueber ident
+    # -e  absichtlich permissiv; gefiltert wird spaeter ueber ident
+    evalue           = 10000,
     max_seqs         = 10000,   # --max-seqs  maximale Treffer pro Query
-    kmer_len         = 5,       # -k  kurze k-mere, weil AMPs selbst kurz sind (Median 21)
+    # -k  kurze k-mere, weil AMPs selbst kurz sind (Median 21)
+    kmer_len         = 5,
     spaced_kmer_mode = 0,
     mask             = 0,       # kein Low-Complexity-Masking: AMPs sind oft repetitiv,
-                                # Masking wuerde echte Verwandtschaften verstecken
+                                # Masking wuerde echte
+                                # Verwandtschaften verstecken
     cov_mode         = 5,
     coverage_rate    = 0.5,     # -c  Mindestabdeckung des Alignments
 )
 
-# Deaktiviert zwei Heuristiken, die bei sehr kurzen Sequenzen Treffer verwerfen, die wir behalten wollen.
+# Deaktiviert zwei Heuristiken, die bei sehr kurzen Sequenzen Treffer
+# verwerfen, die wir behalten wollen.
 EXTRA_ARGS = ["--comp-bias-corr", "0", "--min-ungapped-score", "0"]
 
 if M8_PATH.exists() and not FORCE:
-    print(f"{M8_PATH.name} existiert schon -- Suche uebersprungen (FORCE = True zum Neubauen)")
+    print(f"{M8_PATH.name} existiert schon -- Suche uebersprungen (FORCE = "
+          f"True zum Neubauen)")
 else:
     run_mmseqs_search(
-        query_fasta_path=_fasta_path = FASTA_PATH,
+        query_fasta_path = FASTA_PATH,
         out_path   = M8_PATH,
         tmp_dir    = TMP_DIR,
         extra_args = EXTRA_ARGS,
@@ -75,42 +87,59 @@ else:
     )
     print(f"gespeichert: {M8_PATH.name}")
 
-# %% ==3 Paare einlesen und vorfiltern==
+
+# === 3 Paare einlesen und vorfiltern ===
 
 # Die Spaltennamen muessen zum --format-output in run_mmseqs_search passen:
 #   query,target,fident,alnlen,qlen,tlen,qcov,tcov,evalue,bits
-# Das ist NICHT das 12-spaltige m8-Standardformat (dort stehen mismatch,
+# Das ist nicht das 12-spaltige m8-Standardformat (dort stehen mismatch,
 # gapopen, qstart, qend, tstart, tend an Stelle von qlen/tlen/qcov/tcov).
-# Reihenfolge und Anzahl sind fix -- aendert sich das Format in data.py, muss
+# Reihenfolge und Anzahl sind fix. Aendert sich das Format in data.py, muss
 # diese Liste mit.
-COLS = ["query", "target", "fident", "alnlen", "qlen", "tlen", "qcov", "tcov", "evalue", "bits"]
+COLS = [
+    "query",
+    "target",
+    "fident",
+    "alnlen",
+    "qlen",
+    "tlen",
+    "qcov",
+    "tcov",
+    "evalue",
+     "bits"]
 
 M8 = pd.read_csv(
     M8_PATH,
     sep     = "\t",                # m8 ist tab-separiert
     names   = COLS,                # die Datei hat keine Kopfzeile
-    usecols = COLS[:8],            # evalue und bits brauchen wir nicht -> spart RAM
+    # evalue und bits brauchen wir nicht -> spart RAM
+    usecols = COLS[:8],
     dtype   = {"fident": "float32", "qcov": "float32", "tcov": "float32"},
 )
 
-
-# Integritätsprüfung der m8.datei: Jede Sequenz refenziert sich selbst
+# Integritaetspruefung der m8.datei: Jede Sequenz refenziert sich selbst
 hits = M8[M8["query"] != M8["target"]].copy()
 n_selbst = M8.shape[0] - hits.shape[0]
-print(f"{n_selbst} Selbsttreffer entfernt (= Sequenzzahl), {hits.shape[0]} echte Paare uebrig")
+print(
+    f"{n_selbst} Selbsttreffer entfernt (= Sequenzzahl), {hits.shape[0]} "
+    f"echte Paare uebrig")
 
-# Identitaet = Sequenzidentitaet im Alignment x Abdeckung der schlechter abgedeckten Seite. 
-# fident allein genuegt nicht: ein 5-Residuen-Fragment kann zu 100 % identisch sein 
-# und trotzdem kaum etwas ueber die ganze Sequenz
-# aussagen. max(qcov, tcov) straft solche Teiltreffer ab.
+# Identitaet = Sequenzidentitaet im Alignment x Abdeckung der schlechter
+# abgedeckten Seite. fident allein genuegt nicht: ein
+# 5-Residuen-Fragment kann zu 100 % identisch sein und trotzdem kaum
+# etwas ueber die ganze Sequenz aussagen. max(qcov, tcov) straft solche
+# Teiltreffer ab.
 hits["ident"] = hits["fident"] * hits[["qcov", "tcov"]].max(axis=1)
 
-# Vorfilter: alles unter dem unteren Threshold kann die Clusterung bei keinem
-# spaeteren (hoeheren) Threshold mehr beeinflussen -> jetzt wegwerfen.
+# Vorfilter: alles unter dem unteren Threshold kann die Clusterung
+# bei keinem spaeteren (hoeheren) Threshold mehr beeinflussen ->
+# jetzt wegwerfen.
 slim = hits[hits["ident"] > cfg.lower_seq2_threshold]
 print(f"{len(slim)} Paare mit ident > {cfg.lower_seq2_threshold} behalten")
 
-# %% ==4 Speichern==
+
+# === 4 Speichern ===
+
 if PARQUET_PATH.exists() and not FORCE:
     print(f"{PARQUET_PATH.name} existiert schon -- uebersprungen")
 else:

@@ -1,17 +1,29 @@
 #!/usr/bin/env python
+"""12.2: Aguirre Big gegen Small (821,5 M gegen 18,2 M Parameter).
 
-"""Vergleich von großem und kleinen Aguirremodell (Big: 821,5 M Params, Small 18,2 M Params)
+Nachfolger von 12_eval_3_small_vs_big.py. Zusaetzlich mit Laufmetadaten
+und damit die Fassung, die fuer Auswertungen gilt.
+
 Schritte:
-0. Config anpassen
-1. Daten Sammeln, Aufbereiten und in SequenceSets übertragen
+1. Config, Pfade, Definitionen
+2. Daten in SequenceSets
+3. Evaluation
+4. Filter
+5. Vergleiche
+6. Laufmetadaten
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 import json
 import os
 import platform
 import subprocess
 from datetime import datetime
 
+# Aus Projekt:
 from aguirre.config import Config, PROJECT_ROOT, RESULTS_DIR, RUNS_DIR, CACHE_DIR
 from aguirre.evaluation import (
     SequenceSet,
@@ -24,6 +36,9 @@ from aguirre.evaluation import (
     compare,
 )
 
+
+# === 1 Helfer-Funktionen ===
+
 def git_stand(projekt):
     """Commit und ob uneingecheckte Aenderungen drin sind."""
     def g(*a):
@@ -33,7 +48,10 @@ def git_stand(projekt):
     return {"commit": commit or None,
             "dirty": bool(g("status", "--porcelain")) if commit else None}
 
-#===0. Config anpassen, Pfade + Definitionen===
+
+# === 2 Evaluation ===
+
+# --- 1 Config anpassen, Pfade + Definitionen ---
 laufname = f"eval_3_small_vs_big_{datetime.now():%Y-%m-%d_%H%M}"
 RUN_PATH = RUNS_DIR / laufname
 RUN_PATH.mkdir(parents= True, exist_ok= False)
@@ -56,11 +74,11 @@ filters = [
 cfg.scorer_auswahl = tuple(scorer)
 cfg.to_yaml(RUN_PATH / "config.yaml")
 
-#===1. Daten in SequenceSets
+# --- 2. Daten in SequenceSets ---
 Small_set = SequenceSet.from_fasta(path= SMALL_PATH, name= "Aguirre Small")
 Big_set = SequenceSet.from_fasta(path= BIG_PATH, name= "Aguirre Big")
 
-#==2. Evaluation mit Evaluatorklasse==
+# --- 3. Evaluation mit Evaluatorklasse ---
 scorers = baue_scorer(scorer, cfg)
 Eval = Evaluator(
     scorers= scorers,
@@ -70,14 +88,17 @@ Eval = Evaluator(
 Small_set_eval = Eval.run(seqset= Small_set)
 Big_set_eval = Eval.run(seqset= Big_set)
 
-#==3. Filter==
+# --- 4. Filter ---
+Small_set_eval_filtered, small_stufen = kaskade(
+    seqset= Small_set_eval, filters= filters)
+Big_set_eval_filtered, big_stufen = kaskade(
+    seqset= Big_set_eval, filters= filters)
 
-Small_set_eval_filtered, small_stufen = kaskade(seqset= Small_set_eval, filters= filters)
-Big_set_eval_filtered, big_stufen = kaskade(seqset= Big_set_eval, filters= filters)
-
-#==4. Vergleicher==
+# --- 5. Vergleicher ---
 gruppe1 = {"Aguirre Small": Small_set_eval, "Aguirre Big": Big_set_eval}
-gruppe2 = {"Aguirre Small (gefiltert)": Small_set_eval_filtered, "Aguirre Big (gefiltert)": Big_set_eval_filtered}
+gruppe2 = {
+    "Aguirre Small (gefiltert)": Small_set_eval_filtered,
+     "Aguirre Big (gefiltert)": Big_set_eval_filtered}
 
 vergleich_1 = compare(
     groups= gruppe1,
@@ -87,9 +108,10 @@ vergleich_2 = compare(
     groups= gruppe2,
     out_dir= RUN_PATH,
 )
-print(f"{len(vergleich_1) + len(vergleich_2)} Vergleiche geschrieben nach {RUN_PATH}")
+print(f"{len(vergleich_1) + len(vergleich_2)} Vergleiche geschrieben nach "
+      f"{RUN_PATH}")
 
-#==5. Laufmetadaten==
+# --- 6. Laufmetadaten ---
 stufen = small_stufen + big_stufen
 
 (RUN_PATH / "lauf_metadaten.json").write_text(json.dumps({

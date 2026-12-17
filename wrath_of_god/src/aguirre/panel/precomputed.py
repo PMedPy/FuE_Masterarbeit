@@ -1,33 +1,27 @@
-"""precomputed.py -- Scorer, die fertige Zahlen aus einer CSV lesen.
+"""precomputed: Scorer, die fertige Zahlen aus einer CSV lesen.
 
     CsvScorer    Basisklasse: CSV statt CLI
     AniaScorer   Ausgaben des ANIA-Webtools
 
-Ein CsvScorer ruft kein Werkzeug auf. Er nimmt Zahlen entgegen, die woanders
-berechnet wurden, und haengt sie an die richtigen Sequenzen. Damit laesst
-sich alles einbinden, was ausserhalb der Pipeline entstanden ist -- ein
-Webformular, ein Lauf auf einer anderen Maschine, eine Handauswertung.
+Ein CsvScorer ruft kein Werkzeug auf, sondern haengt Zahlen, die
+woanders berechnet wurden, an die richtigen Sequenzen: ein Webformular,
+ein Lauf auf einer anderen Maschine oder auch eine Handauswertung.
 
-WARUM DAS BEI ANIA SO LAEUFT
-----------------------------
-ANIA gibt es lokal (github.com/SilverGojo4/ANIA), braucht dort aber drei
-Conda-Umgebungen, davon eine mit R und dem Paket kaos fuer die CGR-Kodierung.
-Das wollen wir nicht im Rechenjob haben. Also: Sequenzen durchs Webformular,
-CSV ablegen, hier einhaengen. Das Formular verarbeitet hoechstens 5 000
-Sequenzen je Upload -- und es lehnt groessere Dateien NICHT ab, sondern
-nimmt stillschweigend die ersten 5 000. Deshalb eine CSV je Set.
+ANIA laeuft deshalb ueber das Webformular: lokal braucht es drei
+Conda-Umgebungen, davon eine mit R. ACHTUNG: das Formular nimmt
+hoechstens 5 000 Sequenzen je Upload und lehnt groessere Dateien nicht
+ab, sondern nimmt stillschweigend die ersten 5 000. Deshalb eine CSV
+je Set.
 
-DER CACHE LIEGT NICHT HIER
---------------------------
-Dieser Scorer cached nichts. Er liefert fuer jede angefragte Sequenz eine
-Zeile, der Evaluator legt sie unter dem fingerprint ab. Das hat eine
-nuetzliche Folge: Sequenzen, die in keiner CSV stehen, bekommen eine
-NaN-Zeile, und NaN-Zeilen landen nicht im Cache. Legst du spaeter eine
-weitere CSV dazu, aendert sich der Inhaltshash, der Cache wird ungueltig und
-beim naechsten Lauf sind die neuen Werte drin -- ohne dass jemand etwas
-loeschen muss.
+Gecacht wird hier nichts, das macht der Evaluator ueber den fingerprint.
+Weil der den Inhaltshash enthaelt, macht eine zusaetzliche CSV den Cache
+von selbst ungueltig, niemand muss etwas loeschen.
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import hashlib
@@ -38,10 +32,12 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.evaluation import Scorer, geometrisches_mittel
 
-# ANIAs drei Zielspezies, als Kuerzel fuer die Spaltennamen. Reihenfolge
-# bestimmt die Spaltenreihenfolge und die Achse des geometrischen Mittels.
+# ANIAs drei Zielspezies, als Kuerzel fuer die Spaltennamen.
+# Reihenfolge bestimmt die Spaltenreihenfolge und die Achse des
+# geometrischen Mittels.
 ANIA_SPEZIES: dict[str, str] = {
     "ec": "coli",          # Escherichia coli
     "sa": "aureus",        # Staphylococcus aureus
@@ -49,33 +45,24 @@ ANIA_SPEZIES: dict[str, str] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# 1. Basisklasse
-# ---------------------------------------------------------------------------
+# === 1 Basisklasse ===
 
 class CsvScorer(Scorer, ABC):
-    """Liest Scores aus einer oder mehreren CSVs statt sie zu berechnen.
+    """Liest Scores aus einer oder mehreren CSVs, statt sie
+    zu berechnen.
 
-    Template-Method: diese Klasse macht einmal, was alle CSV-Quellen
-    gemeinsam haben -- Dateien finden, Inhaltshash bilden, einlesen,
+    Template-Method: Dateien finden, Inhaltshash bilden, einlesen,
     zusammenhaengen, ueber die Sequenz nachschlagen, Eingabereihenfolge
-    wiederherstellen. Abstrakt bleibt nur `aufbereiten()`.
+    wiederherstellen. Abstrakt bleibt nur aufbereiten().
 
-    Parameters
-    ----------
-    pfade : Path | Sequence[Path]
-        Eine CSV, mehrere CSVs, oder ein Verzeichnis. Bei einem Verzeichnis
-        greift `muster`.
-    muster : str
-        Glob fuer den Verzeichnisfall.
+    Args:
+        pfade: eine CSV, mehrere CSVs oder ein Verzeichnis (dann greift
+        muster). muster: Glob fuer den Verzeichnisfall.
 
-    Raises
-    ------
-    FileNotFoundError
-        Wenn keine einzige Datei gefunden wurde. Ein Scorer, der still
-        lauter NaN liefert, waere die unangenehmere Variante: die Spalte
-        sieht dann aus wie "Tool hat nichts gefunden" statt wie
-        "Datei vergessen".
+    Raises:
+        FileNotFoundError: wenn keine Datei gefunden wurde.
+        Begruendung steht
+            in der Meldung.
     """
 
     def __init__(
@@ -101,51 +88,51 @@ class CsvScorer(Scorer, ABC):
             )
         self.pfade = gefunden
 
-    # -- Cache-Identitaet --------------------------------------------------
-
+    # --- Cache-Identitaet ---
     @property
     def inhaltshash(self) -> str:
-        """sha256 ueber die Dateiinhalte, sortiert -- nicht ueber die mtime.
+        """sha256 ueber die Dateiinhalte, sortiert nicht ueber
+        die mtime.
 
-        Die mtime aendert sich beim blossen Kopieren und aendert sich NICHT,
-        wenn jemand eine Datei mit gleichem Zeitstempel ueberschreibt. Der
-        Inhalt ist das, was die Zahlen bestimmt.
-
-        Sortiert ueber die Einzelhashes, damit die Reihenfolge des Globs
-        keine Rolle spielt: dieselben Dateien ergeben denselben Hash.
+        Die mtime aendert sich beim blossen Kopieren und aendert sich
+        nicht, wenn jemand mit gleichem Zeitstempel ueberschreibt.
+        Sortiert ueber die Einzelhashes, damit die Glob-Reihenfolge
+        keine Rolle spielt.
         """
         einzeln = sorted(
             hashlib.sha256(p.read_bytes()).hexdigest() for p in self.pfade
         )
         return hashlib.sha256("".join(einzeln).encode()).hexdigest()[:12]
 
-    # -- Vertrag -----------------------------------------------------------
-
+    # --- Vertrag ---
     @abstractmethod
     def aufbereiten(self, roh: pd.DataFrame) -> pd.DataFrame:
-        """Rohe CSV -> DataFrame mit Index = Sequenz und genau self.columns."""
+        """Rohe CSV -> DataFrame mit Index = Sequenz und
+        genau self.columns.
+        """
 
     def score(self, sequences: Sequence[str]) -> pd.DataFrame:
         """Schlaegt jede Sequenz in den CSVs nach.
 
-        Returns
-        -------
-        pd.DataFrame
-            len(sequences) Zeilen in Eingabereihenfolge. Sequenzen, die in
-            keiner CSV stehen, ergeben eine NaN-Zeile.
+        Returns:
+            pd.DataFrame: len(sequences) Zeilen in Eingabereihenfolge.
+            Sequenzen, die in keiner CSV stehen, ergeben eine NaN-Zeile.
         """
-        roh = pd.concat([pd.read_csv(p) for p in self.pfade], ignore_index=True)
+        roh = pd.concat([pd.read_csv(p)
+                        for p in self.pfade], ignore_index=True)
         tabelle = self.aufbereiten(roh)
 
-        # Ueber ein dict nachschlagen, NICHT ueber pd.merge: merge auf
-        # Duplikaten in `sequences` vervielfacht Zeilen und bricht den
-        # Scorer-Vertrag (len(out) == len(sequences)). reindex dupliziert
-        # Mehrfachvorkommen korrekt und setzt NaN fuer Unbekanntes.
+        # Ueber ein dict nachschlagen, nicht ueber pd.merge: merge
+        # auf Duplikaten in `sequences` vervielfacht Zeilen und
+        # bricht den Scorer-Vertrag (len(out) == len(sequences)).
+        # reindex dupliziert Mehrfachvorkommen korrekt und setzt NaN
+        # fuer Unbekanntes.
         doppelt = int(tabelle.index.duplicated().sum())
         if doppelt:
-            # Dieselbe Sequenz in zwei CSVs ist der Normalfall: test_amps und
-            # sein permutierter Boden teilen sich z.B. das 1-mer. ANIA ist
-            # deterministisch, die Werte sind also gleich.
+            # Dieselbe Sequenz in zwei CSVs ist der Normalfall:
+            # test_amps und sein permutierter Boden teilen sich z.B.
+            # das 1-mer. ANIA ist deterministisch, die Werte sind
+            # also gleich.
             print(f"[{self.name}] {doppelt} Sequenzen in mehreren CSVs, "
                   f"erste behalten.")
             tabelle = tabelle[~tabelle.index.duplicated(keep="first")]
@@ -159,54 +146,38 @@ class CsvScorer(Scorer, ABC):
         return werte.reset_index(drop=True)
 
 
-# ---------------------------------------------------------------------------
-# 2. ANIA
-# ---------------------------------------------------------------------------
+# === 2 ANIA ===
 
 class AniaScorer(CsvScorer):
-    """MIC-Vorhersagen des ANIA-Webtools, drei Spezies.
+    """MIC-Vorhersagen des ANIA-Webtools fuer drei Spezies.
 
     Erwartete Kopfzeile:
 
         ID,Sequence,Sequence Length,E. coli,S. aureus,P. aeruginosa
 
-    Die Spezies werden ueber Teilstrings zugeordnet (coli, aureus,
-    aeruginosa), damit kleine Formatwechsel nichts brechen. Passt es nicht,
-    bricht es ab, statt still zu verschmelzen.
+    Spezies werden ueber Teilstrings zugeordnet (coli, aureus,
+    aeruginosa), damit kleine Formatwechsel nichts brechen -> passt es
+    nicht, bricht es ab.
 
-    EINHEIT: ANIA gibt **log MIC** aus, nicht MIC -- die Spaltenkoepfe
-    verschweigen es, nur die Achsenbeschriftung der Weboberflaeche nennt
-    "(log MIC)". Dass es der Zehnerlogarithmus ist und nicht der
-    natuerliche, ist an Daten geprueft (extern/tool_val.ergaenze_ania):
-    ueber 6 442 unzensierte Paare liegt der Median des log10-Residuums bei
-    -0,07 (Faktor 0,85) fuer Basis 10, aber bei -0,55 (Faktor 0,28) fuer e.
-    Mit der falschen Basis haette ANIA eine systematische Unterschaetzung um
-    Faktor 3,6, die reines Artefakt waere. Die Einheit ist danach µmol/L --
-    der Abgleich lief gegen die Spalte mic_um --, also direkt vergleichbar
-    mit mic_apex und mit Torres' Schwelle von 64 µmol/L.
+    ANIA gibt log10(MIC) aus, nicht MIC. Die Spaltenkoepfe
+    verschweigen das. log_basis transformiert zurueck, Ergebnis ist
+    µmol/L und damit direkt vergleichbar mit mic_apex und Torres'
+    64er-Schwelle. Dass die Basis 10 ist und nicht e ist in
+    extern/tool_val.ergaenze_ania geprueft.
 
-    Zwei Aggregate, absichtlich genauso definiert wie bei APEX:
+    Zwei Aggregate sind absichtlich wie bei APEX definiert, dafuer
+    geometrisches_mittel() aus evaluation.py, nicht neu geschrieben:
 
-        mic_ania        arithmetisch, damit mit Torres' 64er-Schwelle
-                        vergleichbar
+        mic_ania        arithmetisch, fuer Torres' 64er-Schwelle
         mic_ania_geom   geometrisch, denn MIC wird in Zweierverduennungen
-                        gemessen und lebt auf einer Log-Skala; fuer
-                        Verteilungsvergleiche ist das die richtige Groesse
+                        gemessen und lebt auf einer Log-Skala
 
-    Dafuer `geometrisches_mittel()` aus evaluation.py, nicht neu geschrieben
-    -- sonst sind die beiden Aggregate nicht identisch definiert und T4
-    vergleicht Aepfel mit Birnen.
-
-    Parameters
-    ----------
-    pfade : Path | Sequence[Path]
-        CSVs oder ein Verzeichnis mit den Antworten des Webtools.
-    muster : str
-        Glob fuer den Verzeichnisfall.
-    log_basis : float | None
-        Basis der Ruecktransformation. None nimmt die Spalten unveraendert,
-        falls das Webtool sein Format aendert. Steht im fingerprint, weil es
-        die Zahlen veraendert.
+    Args:
+        pfade: CSVs oder ein Verzeichnis mit den Antworten des Webtools.
+        muster: Glob fuer den Verzeichnisfall.
+        log_basis: Basis der Ruecktransformation. None nimmt die Spalten
+            unveraendert -> Steht im fingerprint, weil es die
+            Zahlen aendert.
     """
 
     name = "ania"
@@ -231,7 +202,8 @@ class AniaScorer(CsvScorer):
         treffer = [c for c in roh.columns if c.strip().lower() == "sequence"]
         if len(treffer) != 1:
             raise KeyError(
-                f"Keine eindeutige Sequenzspalte. Gefunden: {list(roh.columns)}"
+                f"Keine eindeutige Sequenzspalte. Gefunden: "
+                f"{list(roh.columns)}"
             )
         seq_spalte = treffer[0]
 
@@ -255,7 +227,8 @@ class AniaScorer(CsvScorer):
                 werte = self.log_basis ** werte
             aus[f"mic_ania__{kurz}"] = werte
 
-        je_spezies = aus[[f"mic_ania__{k}" for k in ANIA_SPEZIES]].to_numpy(float)
+        je_spezies = aus[[f"mic_ania__{k}" for k in ANIA_SPEZIES]].to_numpy(
+            float)
         aus["mic_ania"] = je_spezies.mean(axis=1)
         aus["mic_ania_geom"] = geometrisches_mittel(je_spezies, axis=1)
         return aus[list(self.columns)]

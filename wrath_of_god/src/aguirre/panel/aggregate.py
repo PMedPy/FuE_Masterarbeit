@@ -1,27 +1,25 @@
-"""aggregate.py -- vom Score zur Aussage.
+"""aggregate: Vom Score zur Aussage.
 
-Die Vote-Auswertung ist ein vierter Typ neben Scorer, Filter und Comparison:
+Vierter Typ neben Scorer, Filter und Comparison aus evaluation.py:
 
     Scorer      Sequenzen -> Spalten
     Filter      SequenceSet -> kleineres SequenceSet
     Comparison  mehrere SequenceSets -> Tabelle + Figure
     Aggregator  SequenceSet -> SequenceSet mit abgeleiteten Spalten
 
-Harte Anforderung: ein Aggregator muss auf einer GESPEICHERTEN Score-Tabelle laufen, ohne einen einzigen Scorer.
-Nur dann laesst sich die Vote-Regel beim Schreiben beliebig oft aendern, ohne APEX neu zu rechnen.
-Deshalb benutzt dieses Modul aus evaluation nur SequenceSet -> keinen Scorer, kein Backend, kein Modell.
+Anforderung: Ein Aggregator laeuft auf einer GESPEICHERTEN
+Score-Tabelle, ohne einen einzigen Scorer. Nur so laesst sich die
+Vote-Regel beim Schreiben beliebig oft aendern, ohne APEX neu zu
+rechnen. Darum benutzt dieses Modul aus evaluation nur SequenceSet.
 
-Einschraenkung, die man kennen muss:
-`import aguirre.panel.aggregate` zieht ueber evaluation -> config trotzdem torch mit herein.
-Gerechnet wird damit nichts, aber das Modul laeuft nicht in einer schlanken Umgebung ohne torch.
-Wer die Vote-Regel am Schreibtisch auf einer scores.parquet variieren will,
-braucht also fue-amp -> oder config muss seinen torch-Import irgendwann lazy machen.
-
-AgreementMatrix ist absichtlich KEIN Aggregator:
-kappa ist keine Pro-Sequenz-Groesse. Es liegt hier, weil es inhaltlich zum Vote gehoert,
-hat aber eine eigene Signatur (compute -> DataFrame).
+AgreementMatrix ist absichtlich kein Aggregator: kappa ist keine
+Pro-Sequenz-Groesse und compute() gibt ein DataFrame zurueck.
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -33,19 +31,18 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+# Aus Projekt:
 from aguirre.evaluation import SequenceSet
 
 VOTE_SPALTEN = ("p_macrel", "p_amplify", "p_antibp3")
 
-# Zeichen fuer eine fehlende Stimme in vote_pattern. Absichtlich nicht "0":
-# "Tool sagt nein" und "Tool konnte nicht bewerten" sind verschiedene Befunde,
-# und genau deshalb gibt es die Coverage-Spalte in T1.
+# Zeichen fuer eine fehlende Stimme in vote_pattern. Absichtlich nicht
+# "0": "Tool sagt nein" und "Tool konnte nicht bewerten" sind
+# verschiedene Ausgaben, weshalb es die Coverage-Spalte in T1 gibt.
 FEHLT = "."
 
 
-# ---------------------------------------------------------------------------
-# 0. Spaltenpruefung (von VoteRule und AgreementMatrix geteilt)
-# ---------------------------------------------------------------------------
+# === 1 Spaltenpruefung (von VoteRule und AgreementMatrix geteilt) ===
 
 def _vote_scores(
     s: SequenceSet,
@@ -54,9 +51,10 @@ def _vote_scores(
 ) -> pd.DataFrame:
     """Holt die Vote-Spalten und lehnt alles ab, was still falsch waere.
 
-    Geprueft werden drei Fehlerklassen, die in der fertigen Tabelle identisch
-    aussehen: fehlende Spalte, nicht-numerische Spalte, Werte ausserhalb
-    [0, 1]. Die Begruendung steht jeweils in der zugehoerigen Fehlermeldung.
+    Geprueft werden drei Fehlerklassen, die in der fertigen Tabelle
+    identisch aussehen: fehlende Spalte, nicht-numerische Spalte, Werte
+    ausserhalb [0, 1]. Die Begruendung steht jeweils in der
+    zugehoerigen Fehlermeldung.
 
     Args:
         s: Set mit den Score-Spalten.
@@ -64,10 +62,12 @@ def _vote_scores(
         wer: Klassenname fuer die Fehlermeldung.
 
     Returns:
-        DataFrame mit genau diesen Spalten als float, Reihenfolge wie uebergeben.
+        DataFrame mit genau diesen Spalten als float, Reihenfolge
+        wie uebergeben.
 
     Raises:
-        ValueError: bei jeder der drei Fehlerklassen, mit Nennung der Spalte.
+        ValueError: bei jeder der drei Fehlerklassen, mit Nennung
+        der Spalte.
     """
     fehlt = [c for c in spalten if c not in s.data.columns]
     if fehlt:
@@ -75,20 +75,22 @@ def _vote_scores(
             f"{wer}: Vote-Spalten fehlen in Set {s.name!r}: {fehlt}. "
             f"Vorhanden: {list(s.data.columns)}. "
             f"Ein Vote ueber {len(spalten) - len(fehlt)} statt {len(spalten)} "
-            f"Tools steht am Ende in derselben Tabellenspalte und ist falsch -- "
+            f"Tools steht am Ende in derselben Tabellenspalte und ist falsch, "
             f"deshalb Abbruch statt stillem Weglassen."
         )
 
     scores = s.data[list(spalten)]
 
-    nicht_zahl = [c for c in spalten if not pd.api.types.is_numeric_dtype(scores[c])]
+    nicht_zahl = [
+    c for c in spalten if not pd.api.types.is_numeric_dtype(
+        scores[c])]
     if nicht_zahl:
         raise ValueError(
             f"{wer}: Spalten {nicht_zahl} in Set {s.name!r} sind nicht "
             f"numerisch (dtype "
             f"{ {c: str(scores[c].dtype) for c in nicht_zahl} }). "
-            f"Vermutlich ein Parserfehler im zustaendigen Scorer. Ein "
-            f"Vergleich mit der Schwelle waere lexikografisch und falsch."
+            f"Vermutlich ein Parserfehler im zustaendigen Scorer. "
+            f"Ein Vergleich mit der Schwelle waere lexikografisch und falsch."
         )
 
     scores = scores.astype(float)
@@ -104,63 +106,57 @@ def _vote_scores(
             f"{wer}: Spalten ausserhalb [0, 1] in Set {s.name!r}: "
             f"{ {c: f'{lo:g}..{hi:g}' for c, (lo, hi) in ausser.items()} }. "
             f"Die Schwelle ist fuer Wahrscheinlichkeiten definiert. "
-            f"Steht hier ein roher oder log-skalierter Toolscore, ist bei 0,5 alles positiv und die Rate sieht hervorragend aus."
+            f"Steht hier ein roher oder log-skalierter Toolscore, ist bei 0,5 "
+            f"alles positiv und die Rate sieht hervorragend aus."
         )
 
     return scores
 
 
-# ---------------------------------------------------------------------------
-# 1. Basisklasse
-# ---------------------------------------------------------------------------
+# === 2 Basisklasse ===
 
 class Aggregator(ABC):
     """Haengt abgeleitete Spalten an, verwirft nie Zeilen."""
 
     @abstractmethod
     def apply(self, s: SequenceSet) -> SequenceSet:
-        """Returns: neues SequenceSet, gleiche Zeilen, zusaetzliche Spalten."""
+        """Returns: neues SequenceSet, gleiche Zeilen,
+        zusaetzliche Spalten.
+        """
 
 
-# ---------------------------------------------------------------------------
-# 2. Vote
-# ---------------------------------------------------------------------------
+# === 3 Vote ===
 
 @dataclass
 class VoteRule(Aggregator):
-    """Zaehlt Stimmen ueber die Vote-Spalten.
+    """Zaehlt Stimmen ueber die Vote-Spalten zu n_votes und is_amp.
 
-    Drei Tools mit Absicht: bei ungerader Anzahl ist "2 von 3" eine eindeutige Mehrheit.
-    Bei vier Tools ist das Wort "Mehrheit" ambig, und genau daran scheitert die Lesbarkeit der Literaturtabellen.
+    Drei Tools, damit "2 von 3" eine eindeutige Mehrheit ist.
 
     Attributes:
-        spalten: Vote-Spalten, in fester Reihenfolge (bestimmt vote_pattern).
-        schwelle: Score, OBERHALB dessen eine Stimme positiv zaehlt --
-            strikt groesser, p == schwelle ist ein Nein (festgelegt
-            2026-11-30, vorher inklusiv). VoteRule, AgreementMatrix und
-            T2 in report.py muessen dieselbe Richtung benutzen, sonst
-            weichen die Einzelraten vom Konsens ab.
-        min_votes: ab wie vielen Stimmen is_amp True ist. 2 von 3 = Mehrheit, 3 von 3 = Einstimmigkeit.
-        nan_policy: was bei fehlenden Scores passiert.
-            "incomplete" (Standard): n_votes bleibt NaN und vote_complete False.
-                Richtig, aber die Coverage MUSS dann berichtet werden.
-            "as_negative": NaN zaehlt als Nein. Verzerrt systematisch nach unten:
-                -> nur mit ausdruecklicher Begruendung benutzen.
+        spalten: Vote-Spalten, in fester Reihenfolge (bestimmt
+        vote_pattern). schwelle: Eine Stimme zaehlt positiv bei p
+        > schwelle.
+            VoteRule, AgreementMatrix und tabelle_t2_panel muessen
+            dieselbe Richtung benutzen, sonst weichen Einzelraten und
+            Konsens ab.
+        min_votes: ab wie vielen Stimmen is_amp True ist (2 von 3
+        Mehrheit, 3 von 3 Einstimmigkeit). nan_policy: "incomplete"
+        laesst n_votes bei fehlendem Score NaN und vote_complete False,
+            auch wenn min_votes mit den vorhandenen Stimmen schon erreicht waere,
+            sonst mischt dieselbe Spalte  Dreier- und Zweier-Votes.
+            Dann muss die Coverage berichtet werden.
+            "as_negative" zaehlt NaN als Nein und verzerrt systematisch nach unten.
 
     Erzeugte Spalten:
-        n_votes         Anzahl positiver Stimmen (float, wegen NaN)
-        is_amp          bool: n_votes >= min_votes
+        n_votes         positive Stimmen (float wegen NaN)
+        is_amp          bool, n_votes >= min_votes
         vote_pattern    z.B. "110" in der Reihenfolge von spalten;
-                        daraus laesst sich spaeter sehen, welches Tool der Ausreisser ist.
-                        Das zeigt die kappa-Matrix allein nicht.
-                        Eine fehlende Stimme steht als ".", nicht als "0".
-        vote_complete   bool: lagen alle Scores vor
-
-    Zu "incomplete": auch eine Zeile, die min_votes schon mit den vorhandenen
-    Stimmen erreicht, bleibt NaN -- sonst stuende in derselben Spalte eine
-    Mischung aus Dreier- und Zweier-Votes, und die Rate waere nicht mehr die
-    Rate einer Regel. Solche Faelle holt man ueber vote_pattern aus der
-    gespeicherten Tabelle.
+                        daraus laesst sich spaeter sehen, welches Tool
+                        der Ausreisser ist. Das zeigt die kappa-Matrix
+                        allein nicht. Eine fehlende Stimme steht als
+                        ".", nicht als "0".
+        vote_complete   bool, lagen alle Scores vor
     """
 
     spalten: tuple[str, ...] = VOTE_SPALTEN
@@ -175,7 +171,8 @@ class VoteRule(Aggregator):
         doppelt = [c for c in set(self.spalten) if self.spalten.count(c) > 1]
         if doppelt:
             raise ValueError(
-                f"Spalte {doppelt} mehrfach in spalten -> das Tool haette zwei Stimmen."
+                f"Spalte {doppelt} mehrfach in spalten -> das Tool haette "
+                f"zwei Stimmen."
             )
         if not 0.0 <= self.schwelle <= 1.0:
             raise ValueError(
@@ -193,19 +190,20 @@ class VoteRule(Aggregator):
         """Haengt n_votes, is_amp, vote_pattern und vote_complete an.
 
         Args:
-            s: Set mit den Vote-Spalten. Darf aus einer gespeicherten Score-Tabelle stammen;
+            s: Set mit den Vote-Spalten. Darf aus einer gespeicherten
+            Score-Tabelle stammen;
                kein Scorer wird angefasst.
 
         Returns:
             Neues SequenceSet mit vier zusaetzlichen Spalten.
 
         Raises:
-            ValueError: wenn eine Vote-Spalte fehlt, nicht numerisch ist oder
-                ausserhalb [0, 1] liegt (siehe _vote_scores).
+            ValueError: siehe _vote_scores.
         """
         scores = _vote_scores(s, self.spalten, wer=type(self).__name__)
 
-        # NaN > schwelle ist False -> fuer "as_negative" also schon richtig.
+        # NaN > schwelle ist False -> fuer "as_negative" also
+        # schon richtig.
         ja = scores.gt(self.schwelle)
         vorhanden = scores.notna()
         vote_complete = vorhanden.all(axis=1)
@@ -214,7 +212,8 @@ class VoteRule(Aggregator):
         if self.nan_policy == "incomplete":
             n_votes = n_votes.where(vote_complete)
 
-        # Vergleich mit NaN ergibt False -> unvollstaendige Zeilen sind damit automatisch kein AMP, ohne eigenen Zweig.
+        # Vergleich mit NaN ergibt False -> unvollstaendige Zeilen sind
+        # damit automatisch kein AMP, ohne eigenen Zweig.
         is_amp = (n_votes >= self.min_votes)
 
         zeichen = ja.astype(int).astype(str).where(vorhanden, FEHLT)
@@ -234,32 +233,27 @@ class VoteRule(Aggregator):
         return s.with_columns(neu)
 
 
-# ---------------------------------------------------------------------------
-# 3. Uebereinstimmung
-# ---------------------------------------------------------------------------
+# === 4 Uebereinstimmung ===
 
 def cohens_kappa(a: np.ndarray, b: np.ndarray) -> float:
     """Cohens kappa fuer zwei binaere Urteile ueber dieselben Objekte.
 
-    kappa = (po - pe) / (1 - pe), po = beobachtete Uebereinstimmung,
-    pe = die bei gleichen Randhaeufigkeiten zufaellig erwartete.
+    kappa = (po - pe) / (1 - pe), po = beobachtete
+    Uebereinstimmung, pe = die bei gleichen Randhaeufigkeiten
+    zufaellig erwartete Uebereinstimmung.
 
-    Selbst gerechnet statt ueber sklearn: das Paket steht nicht in den Abhaenigkeiten
-    und fuer den binaeren Fall sind es vier Zeilen.
+    Selbst gerechnet statt ueber sklearn: das Paket steht nicht in den
+    Abhaenigkeiten und fuer den binaeren Fall sind es vier Zeilen.
 
-    Wichtig -> pe = 1 ist kein Fehler, sondern ein haeufiger Fall:
-    wenn beide Tools auf dem UniProt-Boden ausnahmslos "nein" sagen,
-    ist die Uebereinstimmung perfekt, aber die zufaellig erwartete auch.
-    kappa ist dort nicht definiert und wird NaN. Das heisst "nicht bestimmbar",
-    NICHT "keine Uebereinstimmung". Eine 0 an dieser Stelle waere die glatte Falschaussage,
-    dass sich die Tools nicht einig sind.
-
-    Args:
+     Args:
         a: bool-Array der Urteile von Tool A.
-        b: bool-Array der Urteile von Tool B, gleiche Laenge und Reihenfolge.
+        b: dito Tool B, gleiche Laenge und Reihenfolge.
 
     Returns:
-        kappa in [-1, 1], oder NaN bei n = 0 oder entarteten Randverteilungen.
+        kappa in [-1, 1]. NaN bei n = 0 oder pe = 1 (beide Tools sagen
+        ausnahmslos dasselbe, z.B. durchgaengig "nein" auf dem Boden).
+        NaN heisst "nicht bestimmbar", nicht "keine Uebereinstimmung".
+        Eine 0 waere hier eine klare Falschaussage.
     """
     a = np.asarray(a, dtype=bool)
     b = np.asarray(b, dtype=bool)
@@ -281,11 +275,10 @@ def cohens_kappa(a: np.ndarray, b: np.ndarray) -> float:
 class AgreementMatrix:
     """Paarweise Cohens kappa zwischen den Vote-Tools.
 
-    Warum das mitlaeuft: der Gewinn eines Panels haengt daran,
-    dass die Fehler der Tools dekorreliert sind (Condorcet -> bei unabhaengigen Fehlern und
-    p > 0,5 wird die Mehrheit mit jedem Tool besser, bei perfekt korrelierten
-    Fehlern bringt sie exakt null). AMP-Klassifikatoren teilen aber ihre Positivdaten
-    meist APD3-abgeleitet. Bei kappa ~ 0,9 ist dieses Panel effektiv "nur" ein Klassifikator mit drei Namen.
+    Der Gewinn eines Panels haengt an dekorrelierten Fehlern
+    (Condorcet). AMP-Klassifikatoren teilen ihre Positivdaten aber meist
+    APD3-abgeleitet. Bei kappa ~ 0,9 ist dieses Panel effektiv ein
+    Klassifikator mit drei Namen.
     """
 
     spalten: tuple[str, ...] = VOTE_SPALTEN
@@ -295,14 +288,13 @@ class AgreementMatrix:
         self.spalten = tuple(self.spalten)
 
     def compute(self, s: SequenceSet) -> pd.DataFrame:
-        """Returns: quadratische Matrix, Index == Spalten == self.spalten.
+        """Paarweise kappa-Matrix, Index == Spalten == self.spalten.
 
-        Nur Zeilen mit vollstaendigen Scores benutzen und n dazu berichten.
-        Kappa auf unterschiedlichen Teilmengen ist nicht vergleichbar.
-
-        n steht in df.attrs["n"] (und n_unvollstaendig).
-        attrs ueberlebt kein to_csv: T3 in report.py muss n als eigene Spalte
-        in die gespeicherte Tabelle schreiben.
+        Nur Zeilen mit vollstaendigen Scores. kappa auf
+        unterschiedlichen Teilmengen ist nicht vergleichbar. n und
+        n_unvollstaendig stehen in df.attrs, und attrs ueberlebt
+        kein to_csv: tabelle_t3_agreement muss n darum als eigene
+        Spalte schreiben.
         """
         scores = _vote_scores(s, self.spalten, wer=type(self).__name__)
         vollstaendig = scores.notna().all(axis=1)
@@ -325,25 +317,24 @@ class AgreementMatrix:
         return m
 
 
-# ---------------------------------------------------------------------------
-# 4. Statistik-Helfer (von report.py mitbenutzt)
-# ---------------------------------------------------------------------------
+# === 5 Statistik-Helfer (von report.py mitbenutzt) ===
 
-def wilson_interval(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
-    """95-%-Konfidenzintervall fuer einen Binomialanteil.
+def wilson_interval(
+    k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
+    """Wilson-Konfidenzintervall fuer einen Binomialanteil.
 
-    Fuer Anteile das richtige Intervall, die Normalapproximation laeuft bei
-    Raten nahe 0 oder 1 (UniProt: 0,79 %) aus dem Einheitsintervall heraus.
-    Jede Prozentzahl in T2 bekommt eines.
+    Bei Raten nahe 0 oder 1 laeuft die Normalapproximation aus dem
+    Einheitsintervall heraus. Jede Prozentzahl in tabelle_t2_panel
+    bekommt eines.
 
     Args:
-        k: Zahl der Treffer.
-        n: Zahl der Versuche. Das ist die Zahl der BEWERTBAREN Sequenzen,
-            nicht die Set-Groesse, sonst ist das Intervall zu eng.
-        alpha: Irrtumswahrscheinlichkeit, 0,05 -> 95 %.
+        k: Zahl der Treffer. n: Zahl der bewertbaren Sequenzen, nicht
+        die Set-Groesse, sonst ist das Intervall zu eng. alpha:
+        Irrtumswahrscheinlichkeit: 0,05 -> 95 %.
 
     Returns:
-        (untere, obere) Grenze, auf [0, 1] beschnitten. Bei n = 0 (nan, nan).
+        (untere, obere) Grenze, auf [0, 1] beschnitten. Bei n = 0
+        (nan, nan).
     """
     if n < 0 or k < 0:
         raise ValueError(f"k und n muessen >= 0 sein, waren k={k}, n={n}.")
@@ -360,9 +351,9 @@ def wilson_interval(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
     mitte = (p + z**2 / (2.0 * n)) / nenner
     halb = z * np.sqrt(p * (1.0 - p) / n + z**2 / (4.0 * n**2)) / nenner
 
-    # Bei k = 0 bzw. k = n ist die Grenze analytisch exakt 0 bzw. 1.
-    # Ohne Sonderfall bleibt durch die Gleichung ein Rundungsrest von 3e-18 stehen,
-    # der in der gespeicherten CSV ausgeschrieben wird und dort unschoen oder wie ein Fehler aussieht.
+    # Bei k = 0 bzw. k = n ist die Grenze analytisch exakt 0 bzw.
+    # 1. Ohne Sonderfall bleibt ein Rundungsrest von 3e-18 in der
+    # CSV stehen.
     unten = 0.0 if k == 0 else float(max(0.0, mitte - halb))
     oben = 1.0 if k == n else float(min(1.0, mitte + halb))
     return (unten, oben)
@@ -371,23 +362,16 @@ def wilson_interval(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
 def bh_correct(pvals: Sequence[float]) -> np.ndarray:
     """Benjamini-Hochberg: q-Werte zu einer Liste von p-Werten.
 
-    Drei Paarvergleiche x rund acht Metriken sind ~24 Tests.
-    Ohne Korrektur ist jede "Signifikanz" in T7 geschenkt.
-    Rohe p-Werte UND q-Werte berichten, nicht ersetzen.
-
-    Verfahren:
-        p sortieren, mit m/Rang multiplizieren,
-        dann von hinten nach vorne das laufende Minimum bilden.
-        Das Minimum ist noetig, damit die q-Werte monoton bleiben,
-        ohne es kann ein kleinerer p-Wert ein groesseres q bekommen.
+    Rohe p-Werte und q-Werte nebeneinander berichten und nicht ersetzen.
 
     Args:
         pvals: p-Werte in beliebiger Reihenfolge.
-               NaN ist erlaubt (ein Test, der nicht lief) und zaehlt NICHT zu m,
-               sonst korrigiert man gegen Tests, die es nicht gab.
+               NaN ist erlaubt (ein Test, der nicht lief) und zaehlt
+               nicht zu m, sonst korrigiert man gegen Tests, die es
+               nicht gab.
 
     Returns:
-        Array mit q-Werten in der Reihenfolge der Eingabe; NaN bleibt NaN.
+        q-Werte in der Eingabereihenfolge; NaN bleibt NaN.
     """
     p = np.asarray(pvals, dtype=float)
     if p.ndim != 1:
@@ -405,6 +389,8 @@ def bh_correct(pvals: Sequence[float]) -> np.ndarray:
     idx = np.flatnonzero(gueltig)
     ordnung = idx[np.argsort(p[idx], kind="stable")]
     roh = p[ordnung] * m / np.arange(1, m + 1, dtype=float)
+    # Laufendes Minimum von hinten: haelt die q-Werte monoton.
+    # Ohne das kann ein kleinerer p-Wert ein groesseres q bekommen.
     monoton = np.minimum.accumulate(roh[::-1])[::-1]
     q[ordnung] = np.minimum(monoton, 1.0)
     return q

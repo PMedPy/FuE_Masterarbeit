@@ -1,12 +1,13 @@
-"""Durchsatz der vier Fremdtool-Scorer messen, an einem echten Chunk.
+"""18: Durchsatz der vier Fremdtool-Scorer messen, an einem
+echten Chunk.
 
-Der Rauchtest (17_test_tools.py) hat gezeigt, DASS die Werkzeuge laufen.
+Der Rauchtest (17_test_tools.py) hat gezeigt, dass die Werkzeuge laufen.
 Seine Zeiten sind aber reine Startzeiten: bei 13 Sequenzen ist der
-Prozessstart der ganze Aufwand. AMPlify mit 19,8 s ist nicht langsam beim
-Rechnen, sondern langsam beim Importieren von TensorFlow 1.10.
+Prozessstart der ganze Aufwand, und AMPlify ist dort nicht langsam beim
+Rechnen, sondern beim Importieren von TensorFlow 1.10.
 
-Dieses Skript trennt die beiden Anteile, indem es jedes Werkzeug ZWEIMAL
-aufruft -- einmal mit wenigen Sequenzen, einmal mit einem vollen Chunk:
+Dieses Skript trennt die beiden Anteile, indem es jedes Werkzeug zweimal
+aufruft: einmal mit wenigen Sequenzen, einmal mit einem vollen Chunk:
 
     t_klein = Start + n_klein * c
     t_chunk = Start + n_chunk * c
@@ -19,20 +20,18 @@ laesst sich der Eval-Lauf gegen das 48-Stunden-Limit rechnen, denn der
 Aufwand skaliert nicht mit der Zahl der Sequenzen allein, sondern mit
 Chunks * Start + Sequenzen * c.
 
-KEIN Evaluator und KEIN Cache. Mit Cache waere der zweite Aufruf gratis
+Kein Evaluator und Kein Cache. Mit Cache waere der zweite Aufruf gratis
 und die Messung wertlos.
 
 n_chunk ist per Default 5000 und damit genau die chunk_size der Scorer:
 ein Aufruf, ein Prozessstart. Groessere Werte messen zusaetzlich das
 Stueckeln und verfaelschen Start.
-
-Aufruf (normal als SLURM-Job, siehe scripts/bench_tools.slurm):
-
-    python wrath_of_god/scripts/18_bench_tools.py
-    python wrath_of_god/scripts/18_bench_tools.py --tools amplify --n 5000
-    python wrath_of_god/scripts/18_bench_tools.py --fasta <pfad> --n 2000
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import argparse
@@ -44,11 +43,15 @@ from pathlib import Path
 
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.evaluation import Scorer
 from aguirre.panel import AMPlifyScorer, AntiBP3Scorer, HemoPIScorer, MacrelScorer
 
+
+# === 1 Eingabe und Scorer ===
+
 # Nur zum Rechnen der Projektionstabelle, nicht als Behauptung ueber den
-# echten Lauf: die wirklichen Satzgroessen stehen in der Eval-Spec.
+# echten Lauf.
 PROJEKTIONEN: tuple[int, ...] = (20_000, 50_000, 100_000, 200_000)
 
 SCORER: dict[str, Callable[[], Scorer]] = {
@@ -62,18 +65,14 @@ SCORER: dict[str, Callable[[], Scorer]] = {
 def fasta_lesen(pfad: Path) -> list[str]:
     """Sequenzen einer FASTA lesen, Reihenfolge erhalten.
 
-    Eigener Leser statt Biopython: eine Abhaengigkeit weniger in fue-amp,
-    und mehr als Kopfzeile-plus-Sequenz braucht es hier nicht.
+    Eigener Leser statt Biopython: eine Abhaengigkeit weniger in
+    fue-amp, und mehr als Kopfzeile-plus-Sequenz braucht es hier nicht.
 
-    Parameters
-    ----------
-    pfad
-        Pfad zur FASTA.
+    Args:
+        pfad: Pfad zur FASTA.
 
-    Returns
-    -------
-    list of str
-        Die Sequenzen in Dateireihenfolge, Grossbuchstaben.
+    Returns:
+        list of str: Die Sequenzen in Dateireihenfolge, Grossbuchstaben.
     """
     seqs: list[str] = []
     teile: list[str] = []
@@ -89,15 +88,14 @@ def fasta_lesen(pfad: Path) -> list[str]:
     return seqs
 
 
+# === 2 Attribut-Weichen ===
+
 def traeger(scorer: Scorer) -> object:
     """Das Objekt, das die SubprocessScorer-Attribute wirklich traegt.
 
-    AntiBP3Scorer ist ein einfacher Scorer: er buendelt drei Koepfe und
-    hat selbst weder tool_version() noch chunk_size, min_len oder max_len.
-    Jede Abfrage solcher Attribute muss deshalb ueber diese Weiche laufen
-    -- in Job 6836 hat genau das gefehlt und AntiBP3 ist an
-    `scorer.chunk_size` gescheitert, nachdem dieselbe Ursache vorher schon
-    tool_version() erwischt hatte.
+    AntiBP3Scorer buendelt drei Koepfe und hat selbst weder
+    tool_version() noch chunk_size, min_len oder max_len. Jede Abfrage
+    solcher Attribute muss deshalb ueber diese Weiche laufen.
     """
     koepfe = getattr(scorer, "koepfe", None)
     if not koepfe:
@@ -108,18 +106,19 @@ def traeger(scorer: Scorer) -> object:
 def version_von(scorer: Scorer) -> str:
     """Werkzeugversion lesen, notfalls beim Vote-Kopf."""
     try:
-        return traeger(scorer).tool_version()                # type: ignore[attr-defined]
+        # type: ignore[attr-defined]
+        return traeger(scorer).tool_version()
     except Exception as fehler:                              # noqa: BLE001
         return f"<nicht lesbar: {fehler}>"
 
 
+# === 3 Messung ===
+
 def messen(scorer: Scorer, seqs: Sequence[str]) -> tuple[float, int, int]:
     """Einen Aufruf stoppen.
 
-    Returns
-    -------
-    tuple
-        (Sekunden, Zeilen zurueck, davon bewertet).
+    Returns:
+        tuple: (Sekunden, Zeilen zurueck, davon bewertet).
     """
     t0 = time.perf_counter()
     erg = scorer.score(list(seqs))
@@ -132,10 +131,9 @@ def bench(name: str, baue: Callable[[], Scorer], seqs: Sequence[str],
           n_klein: int) -> dict[str, float | str | int] | None:
     """Ein Werkzeug zweimal aufrufen und die Anteile trennen.
 
-    Returns
-    -------
-    dict or None
-        Eine Zeile fuer die Ergebnistabelle, oder None bei Fehlschlag.
+    Returns:
+        dict or None: Eine Zeile fuer die Ergebnistabelle, oder None
+        bei Fehlschlag.
     """
     print(f"\n{'=' * 72}\n{name}\n{'=' * 72}", flush=True)
     try:
@@ -165,11 +163,10 @@ def bench(name: str, baue: Callable[[], Scorer], seqs: Sequence[str],
     je_seq = (t_chunk - t_klein) / (n_chunk - n_klein)
     start = t_klein - n_klein * je_seq
 
-    # Ein negativer Start heisst: der kleine Aufruf war im Verhaeltnis zu
-    # teuer. Das passiert, wenn das Werkzeug intern selbst stueckelt oder
-    # die Last mit der Sequenzlaenge statt der Zahl schwankt. Dann ist das
-    # Modell "Start + n*c" zu einfach, und die Projektion ist eine
-    # Obergrenze, kein Schaetzwert -- deshalb wird es gemeldet.
+    # Ein negativer Start heisst: der kleine Aufruf war im Verhaeltnis
+    # zu teuer. Dann ist das Modell "Start + n*c" zu einfach, und die
+    # Projektion ist eine Obergrenze, kein Schaetzwert, deshalb wird
+    # es gemeldet.
     if start < 0:
         print(f"  WARNUNG: Start rechnerisch negativ ({start:.1f} s). Das "
               f"Modell Start+n*c passt hier nicht; Projektion als Obergrenze "
@@ -194,6 +191,8 @@ def bench(name: str, baue: Callable[[], Scorer], seqs: Sequence[str],
     }
 
 
+# === 4 Hochrechnung ===
+
 def projektion(zeilen: list[dict], chunk: int) -> pd.DataFrame:
     """Laufzeit je Werkzeug fuer mehrere Gesamtgroessen hochrechnen.
 
@@ -210,18 +209,26 @@ def projektion(zeilen: list[dict], chunk: int) -> pd.DataFrame:
     return pd.DataFrame(daten)
 
 
+# === 5 Aufruf ===
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--fasta", type=Path,
-        default=Path("wrath_of_god/data_tracked/eval_sets/panel_ania_input_aguirre_big.fasta"),
+        default=Path(
+            "wrath_of_god/data_tracked/eval_sets/panel_ania_input_aguirre_big.fasta"),
         help="Eingabe. Default ist ein Panel-Satz mit 5000 Sequenzen.",
     )
     p.add_argument("--n", type=int, default=5000,
-                   help="Groesse des vollen Aufrufs. Default 5000 = chunk_size.")
+                   help="Groesse des vollen Aufrufs. Default 5000 = "
+                        "chunk_size.")
     p.add_argument("--n-klein", type=int, default=50,
                    help="Groesse des kleinen Aufrufs zum Messen des Starts.")
-    p.add_argument("--tools", nargs="+", default=list(SCORER), choices=list(SCORER))
+    p.add_argument(
+    "--tools",
+    nargs="+",
+    default=list(SCORER),
+     choices=list(SCORER))
     p.add_argument("--out", type=Path, default=None,
                    help="Zielordner. Default runs/bench_tools_<datum>.")
     args = p.parse_args()
@@ -255,7 +262,9 @@ def main() -> int:
     with pd.option_context("display.width", 220, "display.max_columns", 30):
         print(f"\n{'=' * 72}\nMESSUNG\n{'=' * 72}")
         print(tab.to_string(index=False))
-        print(f"\n{'=' * 72}\nPROJEKTION (Chunks * Start + Sequenzen * c)\n{'=' * 72}")
+        print(
+            f"\n{'=' * 72}\nPROJEKTION (Chunks * Start + Sequenzen * "
+            f"c)\n{'=' * 72}")
         print(projektion(zeilen, args.n).to_string(index=False))
 
     print(f"\nGeschrieben: {ziel / 'bench.csv'}")

@@ -1,6 +1,9 @@
-"""Häufigste Helperfunctions"""
+"""Haeufigste Helperfunctions"""
 
-#==Importe==
+
+# === Importe ===
+
+# Extern:
 import torch
 import pandas as pd
 import numpy as np
@@ -8,16 +11,21 @@ from pathlib import Path
 from typing import Sequence
 from collections import Counter
 import math
-from aguirre.config import Config, TRACKED_DIR, _yaml_safe
 from dataclasses import asdict
 
+# Aus Projekt:
+from aguirre.config import Config, TRACKED_DIR, _yaml_safe
 cfg = Config()
 
 AMINO_ACIDS = cfg.AS_alphabet
 
-# Baut Padding oder Validmask (tensor B,L) aus Längen (siehe Data_Coordinator)
-def masker(lengths: torch.Tensor, valid_mask: bool = False, pep_max_len: int | None = None):
-    """(B,) Längen -> (B, L) bool, True = Padding, bei valid_mask = True ist False = Padding."""
+# Baut Padding oder Validmask (tensor B,L) aus Laengen
+# (siehe Data_Coordinator)
+def masker(lengths: torch.Tensor, valid_mask: bool = False,
+           pep_max_len: int | None = None):
+    """(B,) Laengen -> (B, L) bool, True = Padding, bei valid_mask =
+    True ist False = Padding.
+    """
     # None statt cfg.pep_max_len als Default
     if pep_max_len is None:
         pep_max_len = cfg.pep_max_len
@@ -26,28 +34,30 @@ def masker(lengths: torch.Tensor, valid_mask: bool = False, pep_max_len: int | N
     too_long = lengths > pep_max_len # Bool (B,)
     if too_long.any(): # .any() schaut, ob ein Element der Bedingung widerspricht
         raise ValueError(
-            f"{int(too_long.sum())} von {lengths.numel()} Sequenzen sind laenger \n"
+            f"{int(too_long.sum())} von {lengths.numel()} Sequenzen sind "
+            f"laenger \n"
             f"als pep_max_len = {pep_max_len}. Groesste gefundene Laenge: \n"
             f"{int(lengths.max())}."
         )
 
-    #Maske
-    padding_mask = torch.arange(pep_max_len, device= lengths.device).unsqueeze(0) >= lengths.unsqueeze(-1)
+    # --- Maske ---
+    padding_mask = torch.arange(pep_max_len, device= lengths.device).unsqueeze(
+        0) >= lengths.unsqueeze(-1)
     if valid_mask:
         return ~padding_mask
     else: 
         return padding_mask
 
 
-# Akkumulatoren
+# --- Akkumulatoren ---
 class Akkumulator:
     """Mittelwert ueber viele Batches, ohne Zwischenmittelung.
 
     Akkumuliert Summe und Anzahl getrennt und teilt einmal -> Berechnung
     eines echten Gesamtmittels.
 
-    Shape-agnostisch: `value` und `n` duerfen Skalare sein (ein Loss) oder
-    Tensoren gleicher Form (z.B. (L,) 
+    Shape-agnostisch: `value` und `n` duerfen Skalare sein (ein Loss)
+    oder Tensoren gleicher Form (z.B. (L,)
 
 
     Beispiel (t-Raster):
@@ -102,7 +112,8 @@ class Akkumulator:
         """
         if isinstance(self.count, float) and self.count == 0.0:
             raise RuntimeError(
-                "compute() ohne vorheriges update() -- es gibt nichts zu mitteln."
+                "compute() ohne vorheriges update() -- es gibt nichts zu "
+                "mitteln."
             )
 
         total = torch.as_tensor(self.sum, dtype=torch.float32).detach()
@@ -123,20 +134,17 @@ class Akkumulator:
         return torch.stack(self.akku).clone()
 
 
-#==Architekturrelevante Felder==
-# Lagen bis 2026-11-11 eingerueckt INNERHALB von Akkumulator und griffen dort
-# auf self.cfg zu.
-# Jetzt als freie Funktion: sie gehoert zum
-# Checkpoint-Handling (Trainer/RunManager), nicht zur Mittelwertbildung.
 _ARCH_KEYS = (
     "esm_model_name", "embed_dim", "pep_max_len", "n_esm_layers",
     "time_cond", "timesteps", "beta_schedule", "objective",
 )
 
 
-def check_cfg_kompatibel(cfg_ckpt: dict, cfg_jetzt: Config | None = None) -> None:
-    """Bricht ab, wenn der Checkpoint zu einer anderen Architektur gehoert.
-    Sicherheit bei Checkpoint basierten Methoden (Siehe trainer.py)
+def check_cfg_kompatibel(
+    cfg_ckpt: dict, cfg_jetzt: Config | None = None) -> None:
+    """Bricht ab, wenn der Checkpoint zu einer anderen
+    Architektur gehoert. Sicherheit bei Checkpoint basierten
+    Methoden (Siehe trainer.py)
 
     Args:
         cfg_ckpt: Config-Dict aus dem Checkpoint.
@@ -167,7 +175,7 @@ def standards_path(cfg_in: Config | None = None):
 
     Konvention aus 04_standardize.py: Modell UND Laengenfilter stehen im
     Namen, weil 8M-Werte mit 650M-Embeddings  inkompatibel sind. Der Name wird
-    hier gebaut und nirgends sonst. 
+    hier gebaut und nirgends sonst.
     load_standards und der Sampler rufen
     diese Funktion.
 
@@ -214,28 +222,32 @@ def load_standards(cfg_in: Config | None = None):
             "Falsches ESM-Modell oder falsche CSV."
         )
     if (std <= 0).any():
-        raise ValueError("std enthaelt Werte <= 0 -- Division wuerde explodieren.")
+        raise ValueError(
+            "std enthaelt Werte <= 0 -- Division wuerde explodieren.")
 
     return mean, std
 
-# Shannon-Entropie der Aminosaeureverteilung je Sequenz (fuer AminoAcidEntropyScorer)
-def shannons_H(sequences: Sequence[str], alphabet: str | None = None) -> np.ndarray:
+# Shannon-Entropie der Aminosaeureverteilung je Sequenz (fuer
+# AminoAcidEntropyScorer)
+def shannons_H(sequences: Sequence[str],
+               alphabet: str | None = None) -> np.ndarray:
     """Shannon-Entropie der Aminosaeureverteilung je Sequenz, in bit.
 
     H = -sum_a p_a * log2(p_a), p_a = Anteil der AS a in dieser Sequenz.
-    0.0 bei nur einer AS, maximal log2(k) bei k gleich haeufigen AS, wobei
-    k <= min(Sequenzlaenge, 20). Eine kurze Sequenz kann die 4.32 bit des
-    20er-Alphabets also gar nicht erreichen 
-    Achtung: Entropie und Laenge sind
-    nicht unabhaengig.
+    0.0 bei nur einer AS, maximal log2(k) bei k gleich haeufigen AS,
+    wobei k <= min(Sequenzlaenge, 20). Eine kurze Sequenz kann die 4.32
+    bit des 20er-Alphabets also gar nicht erreichen Achtung: Entropie
+    und Laenge sind nicht unabhaengig.
 
     Args:
-        sequences: Sequenzen aus Grossbuchstaben des Alphabets.
-        alphabet: erlaubte Zeichen. None -> cfg.AS_alphabet. Fremdzeichen
+        sequences: Sequenzen aus Grossbuchstaben des
+        Alphabets. alphabet: erlaubte Zeichen. None ->
+        cfg.AS_alphabet. Fremdzeichen
             sind ein Fehler, kein stiller 0-Beitrag.
 
     Returns:
-        np.ndarray (len(sequences),) float64, gleiche Reihenfolge wie die Eingabe.
+        np.ndarray (len(sequences),) float64, gleiche Reihenfolge wie
+        die Eingabe.
 
     Raises:
         ValueError: leere Sequenz oder Zeichen ausserhalb des Alphabets.
@@ -250,15 +262,13 @@ def shannons_H(sequences: Sequence[str], alphabet: str | None = None) -> np.ndar
         fremd = sorted(set(zaehler) - erlaubt)
         if fremd:
             raise ValueError(
-                f"Sequenz {i} enthaelt Zeichen ausserhalb des Alphabets: {fremd}"
+                f"Sequenz {i} enthaelt Zeichen ausserhalb des Alphabets: "
+                f"{fremd}"
             )
-        p = np.fromiter(zaehler.values(), dtype=np.float64, count=len(zaehler)) / len(seq)
+        p = np.fromiter(
+    zaehler.values(),
+    dtype=np.float64,
+     count=len(zaehler)) / len(seq)
         H[i] = -np.sum(p * np.log2(p))
 
     return H
-
-
-# Alter Name, damit bestehende Importe nicht brechen. Neuer Code nimmt
-# shannons_H -- die Funktion wird modulübergreifend benutzt, ist also
-# öffentlich und trägt keinen führenden Unterstrich mehr.
-_shannons_H = shannons_H

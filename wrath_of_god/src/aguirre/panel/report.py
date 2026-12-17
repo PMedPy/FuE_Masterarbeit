@@ -1,8 +1,8 @@
-"""report.py -- Tabellen und Plots eines Panel-Runs.
+"""report: Tabellen und Plots eines Panel-Runs.
 
 Bezugsgroesse ist die ungefilterte Rohmenge. Hier wird nichts verworfen:
-Wer erst filtert und dann zaehlt, wie viele der Uebrigen das Panel als AMP
-erkennt, misst, was die Filter moegen, nicht, was das Modell kann.
+wer erst filtert und dann zaehlt, wie viele der Uebrigen das Panel als
+AMP erkennt, misst, was die Filter moegen, nicht, was das Modell kann.
 
 Alle Tabellen haben Sets als Zeilen. Ein Torres-vs-Aguirre-Run hat:
 
@@ -12,24 +12,30 @@ Alle Tabellen haben Sets als Zeilen. Ein Torres-vs-Aguirre-Run hat:
     random_len                              Boden (Nullmodell, laengenangepasst)
     shuffled                                Komposition ohne Ordnung
 
-Groessenordnung aus Beierle et al. 2026 (4-Tool-Panel, Einstimmigkeit):
-echte AMPs 77,8 %, generative Modelle 62-67 %, UniProt 0,79 %.
-Die Decke liegt klar unter 100 %, deshalb bekommt jede Rate zusaetzlich die Spalte
-"Anteil der Decke" = eigene Rate / train_amps-Rate.
+Auch bei echten AMPs erkennt ein Panel unter Einstimmigkeit
+deutlich weniger als 100 % (Beierle et al. 2026). Deshalb bekommt
+jede Rate zusaetzlich die Spalte "Anteil der Decke" = eigene Rate
+/ train_amps-Rate.
 
-Alles wird aus der gespeicherten Score-Tabelle erzeugt
-(scores.parquet eines Eval-Laufs), nie direkt aus den Scorern.
-Nur so ist ein Plot ohne Neuberechnung reproduzierbar. Dieses Modul liest die Tabelle NICHT selbst:
-es bekommt fertige SequenceSets. Wer sie laedt, entscheidet das aufrufende Skript.
+Alles wird aus der gespeicherten Score-Tabelle erzeugt (scores.parquet
+eines Eval-Laufs), nie direkt aus den Scorern, nur so ist ein Plot ohne
+Neuberechnung reproduzierbar. Dieses Modul liest die Tabelle nicht
+selbst, es bekommt fertige SequenceSets; wer sie laedt, entscheidet das
+aufrufende Skript.
 
-Die Festlegungen dieses Moduls stehen als Konstanten unten, jeweils mit ihrer Begruendung:
-SPALTEN (alle Spaltennamen an einer Stelle), DECKE (Nenner fuer "Anteil der Decke"),
-BOEDEN (Spezifitaetskontrollen). Alle drei sind zugleich Parameter jeder Tabellenfunktion, also pro Lauf aenderbar.
-
-Kandidatensets sind OPTIONAL -> fehlt eines (z.B. die noch nicht entdoppelte Torres-Referenz),
-fehlt nur seine Zeile. Fehlende BASELINES dagegen lehnt build_report ab: ohne Decke ist T2 nicht interpretierbar.
+Die Festlegungen dieses Moduls stehen als Konstanten unten, jeweils
+mit ihrer Begruendung: SPALTEN (alle Spaltennamen an einer Stelle),
+DECKE (Nenner fuer "Anteil der Decke"), BOEDEN
+(Spezifitaetskontrollen). Alle drei sind zugleich Parameter jeder
+Tabellenfunktion, also pro Lauf aenderbar. optional: fehlt eines,
+fehlt nur seine Zeile. Fehlende Baselines dagegen lehnt build_report
+ab, ohne Decke ist T2 nicht interpretierbar.
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import itertools
@@ -44,10 +50,11 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-# _slug und _gruppenfarben sind in evaluation mit Unterstrich als privat markiert.
-# Hier wird bewusst importiert statt kopiert:
-# Dateinamen und Gruppenfarben muessen zu den bestehenden zwoelf Laeufen passen
-# und zwei Kopien derselben Farbzuordnung laufen frueher oder spaeter auseinander.
+# Aus Projekt: _slug und _gruppenfarben sind in evaluation mit
+# Unterstrich als privat markiert. Hier wird bewusst importiert statt
+# kopiert: Dateinamen und Gruppenfarben muessen zu den bestehenden
+# zwoelf Laeufen passen und zwei Kopien derselben Farbzuordnung laufen
+# frueher oder spaeter auseinander.
 from aguirre.evaluation import (
     CompositionComparison,
     PositionalComparison,
@@ -75,15 +82,17 @@ from aguirre.panel.aggregate import (
     wilson_interval,
 )
 
-# ---------------------------------------------------------------------------
-# Spaltenregistry -- die einzige Stelle, an der Spaltennamen stehen
-# ---------------------------------------------------------------------------
-#
-# Es gibt zwei Namensschemata: die Namen aus evaluation.py und das Schema <tool>_<groesse>,
-# an dem der Merge der beiden Eval-Haelften haengt.
-# Intern gelten die Namen aus evaluation.py, denn ein Rename dort macht jeden Score-Cache ungueltig
-# (Evaluator._load_cache prueft scorer.columns gegen die Cache-Header; APEX und ProGen2 wuerden komplett neu rechnen).
-# Umbenannt wird deshalb erst beim Schreiben der scores.parquet.
+
+# === 1 Spaltenregistry: die einzige Stelle, an der Spaltennamen
+# stehen ===
+
+# Es gibt zwei Namensschemata: die Namen aus evaluation.py und das
+# Schema <tool>_<groesse>, an dem der Merge der beiden Eval-Haelften
+# haengt. Intern gelten die Namen aus evaluation.py, denn ein Rename
+# dort macht jeden Score-Cache ungueltig (Evaluator._load_cache prueft
+# scorer.columns gegen die Cache-Header; APEX und ProGen2 wuerden
+# komplett neu rechnen). Umbenannt wird deshalb erst beim Schreiben
+# der scores.parquet.
 #
 # Auf das andere Schema umstellen heisst, hier
 #     SPALTEN = SPALTEN_SPEC
@@ -92,13 +101,14 @@ from aguirre.panel.aggregate import (
 SPALTEN: dict[str, tuple[str, ...] | str] = {
     "vote":         ("p_macrel", "p_amplify", "p_antibp3"),
     "gram":         "gram_antibp3",
-    # Die drei Einzelkoepfe von AntiBP3 (2026-12-01).
-    # Sie stehen im Cache, damit die Gram-Regel spaeter ohne Neuberechnung aenderbar ist:
-    # eine Spalte NACHTRAEGLICH hinzuzufuegen kostet 150 000 Tool-Aufrufe, eine wegzunehmen kostet nichts.
+    # Die drei Einzelkoepfe von AntiBP3. Sie stehen im Cache, damit die
+    # Gram-Regel spaeter ohne Neuberechnung aenderbar ist: eine Spalte
+    # nachtraeglich hinzuzufuegen kostet 150 000 Tool-Aufrufe, eine
+    # wegzunehmen kostet nichts.
     "antibp3_koepfe": ("p_antibp3__gp", "p_antibp3__gn", "p_antibp3__gv"),
-    # Confounder, nicht Messgroesse: unter 16 Resten ueberlappen AntiBP3s terminale Fenster
-    # und die mittleren Reste gehen DOPPELT in die Eingabe. Betrifft 39,2 % der generierten Sequenzen,
-    # ohne Hinweis im Score. In keiner T-Tabelle ausgewertet; eine Schichtung danach fehlt.
+    # Confounder, nicht Messgroesse: unter 16 Resten ueberlappen
+    # AntiBP3s terminale Fenster, die mittleren Reste gehen doppelt in
+    # die Eingabe, und der Score gibt darauf keinen Hinweis.
     "overlap":      "flag_antibp3_overlap",
     "apex_mittel":  "mic_apex",
     "apex_geom":    "mic_apex_geom",
@@ -117,7 +127,8 @@ SPALTEN: dict[str, tuple[str, ...] | str] = {
 SPALTEN_SPEC: dict[str, tuple[str, ...] | str] = {
     "vote":         ("macrel_p", "amplify_p", "antibp3_p"),
     "gram":         "antibp3_gram",
-    # Fuer diese beiden gibt es im anderen Schema keine Namen, deshalb hier dieselben wie oben.
+    # Fuer diese beiden gibt es im anderen Schema keine Namen, deshalb
+    # hier dieselben wie oben.
     "antibp3_koepfe": ("p_antibp3__gp", "p_antibp3__gn", "p_antibp3__gv"),
     "overlap":      "flag_antibp3_overlap",
     "apex_mittel":  "apex_mic_mean",
@@ -134,21 +145,21 @@ SPALTEN_SPEC: dict[str, tuple[str, ...] | str] = {
     "hemo":         ("hemopi_p", "macrel_hemo_p"),
 }
 
-# Registry fuer Lauf A ("wie erzeugt"): dort bewertet MacrelRohScorer die Sequenz samt ihrem Initiator-Methionin
-# und schreibt dafuer eigene Spalten. Lauf B ("bereinigt") benutzt SPALTEN unveraendert.
+# Registry der abweichenden Macrel-Variante: p_macrel_roh statt
+# p_macrel, siehe MacrelRohScorer in panel/external.py.
+# tabelle_t8_methionin stellt beide gegeneinander; SPALTEN bleibt die
+# Hauptzahl und Grundlage von is_amp.
 #
-# Aus SPALTEN abgeleitet und nicht abgeschrieben, damit eine spaeter ergaenzte Spalte in beiden Laeufen auftaucht.
+# Aus SPALTEN abgeleitet und nicht abgeschrieben, damit eine spaeter
+# ergaenzte Spalte in beiden Varianten auftaucht.
 #
-# Warum das noetig ist, und zwar fuer BEIDE Eintraege aus verschiedenen Gruenden:
-# Eine fehlende VOTE-Spalte lehnt VoteRule laut ab, da faellt eine vergessene Umstellung sofort auf.
-# Eine fehlende HEMO-Spalte liefert ueber _spalte() stillschweigend NaN,
-# absichtlich, weil ein Lauf ohne ANIA ein gueltiger Lauf ist.
-# In Lauf A waere die Haemolyse-Spalte von Macrel damit ohne Fehlermeldung leer
-# und T6 wuerde eine Rate ueber nichts berichten.
-#
-# ACHTUNG beim Speichern: panel_stem() haengt nur an Setnamen und Datum.
-# Laufen A und B am selben Tag ueber gleich benannte Sets, ueberschreiben
-# sie einander. Das aufrufende Skript muss save(stem=...) unterscheiden.
+# Beide Eintraege werden getauscht, aber aus verschiedenen Gruenden:
+# eine fehlende VOTE-Spalte lehnt VoteRule laut ab, da faellt eine
+# vergessene Umstellung sofort auf. Eine fehlende HEMO-Spalte liefert
+# ueber _spalte() stillschweigend NaN, beabsichtigt, weil ein Lauf ohne
+# ANIA gueltig ist. Ohne den zweiten Tausch waere Macrels
+# Haemolyse-Spalte hier also ohne Fehlermeldung leer, und T6 berichtete
+# eine Rate ueber nichts.
 SPALTEN_ROH: dict[str, tuple[str, ...] | str] = {
     **SPALTEN,
     "vote": ("p_macrel_roh", "p_amplify", "p_antibp3"),
@@ -159,7 +170,9 @@ SPALTEN_ROH: dict[str, tuple[str, ...] | str] = {
 def spalten_flach(
     registry: Mapping[str, tuple[str, ...] | str] | None = None,
 ) -> list[str]:
-    """Alle Score-Spalten der Registry als flache Liste, Reihenfolge stabil."""
+    """Alle Score-Spalten der Registry als flache Liste,
+    Reihenfolge stabil.
+    """
     reg = SPALTEN if registry is None else registry
     flach: list[str] = []
     for wert in reg.values():
@@ -167,19 +180,19 @@ def spalten_flach(
     return flach
 
 
-# ---------------------------------------------------------------------------
-# Rollen der Sets
-# ---------------------------------------------------------------------------
+# === 2 Rollen der Sets ===
 
 # Nenner fuer "Anteil der Decke". Der Holdout-Split (split == "test" in
-# split_t075.csv, bei 0,75 Identitaet geclustert) statt des Trainingssets:
-# Diese AMPs hat das Modell nie gesehen, eine hohe Panelrate dort laesst sich
-# also nicht mit Memorisierung wegerklaeren. Als Parameter in jeder Funktion.
+# split_t075.csv, bei 0,75 Identitaet geclustert) statt des
+# Trainingssets: Diese AMPs hat das Modell nie gesehen, eine hohe
+# Panelrate dort laesst sich also nicht mit Memorisierung wegerklaeren.
+# Als Parameter in jeder Funktion.
 DECKE = "test_amps"
 
-# Spezifitaetskontrollen. Jede beantwortet eine andere billige Erklaerung fuer ein gutes Ergebnis:
-# uniprot "sagt das Panel zu jedem Protein ja?", random_len "reicht die richtige Laenge?",
-# shuffled "liest es ueberhaupt die Reihenfolge, oder nur die Komposition?".
+# Spezifitaetskontrollen. Jede beantwortet eine andere billige
+# Erklaerung fuer ein gutes Ergebnis: uniprot "sagt das Panel zu jedem
+# Protein ja?", random_len "reicht die richtige Laenge?", shuffled
+# "liest es ueberhaupt die Reihenfolge, oder nur die Komposition?".
 BOEDEN: tuple[str, ...] = ("uniprot", "random_len", "shuffled")
 
 REFERENZ_PAARE = (
@@ -192,9 +205,10 @@ REFERENZ_PAARE = (
 def linienstil(set_name: str, decke: str = DECKE) -> str:
     """Linienart nach Rolle des Sets: Kandidat, Boden oder Decke.
 
-    cfg.plot_farben hat sechs Farben, das Panel sieben Sets, eine Farbe
-    wiederholt sich zwangslaeufig. Die Linienart traegt die Unterscheidung,
-    damit in P1 und P2 trotzdem sieben Kurven lesbar bleiben.
+    cfg.plot_farben hat sechs Farben, das Panel sieben Sets, eine
+    Farbe wiederholt sich zwangslaeufig. Die Linienart traegt die
+    Unterscheidung, damit in P1 und P2 trotzdem sieben Kurven
+    lesbar bleiben.
     """
     if set_name == decke:
         return ":"
@@ -206,8 +220,9 @@ def linienstil(set_name: str, decke: str = DECKE) -> str:
 def _kurz(spalte: str) -> str:
     """Spaltenname ohne p_-Praefix bzw. _p-Suffix, fuer Tabellenkoepfe.
 
-    Funktioniert fuer beide Schemata: "p_macrel" und "macrel_p" werden beide zu "macrel".
-    Dadurch heissen die kappa-Spalten in T3 gleich, egal welche Registry aktiv ist.
+    Funktioniert fuer beide Schemata: "p_macrel" und "macrel_p" werden
+    beide zu "macrel". Dadurch heissen die kappa-Spalten in T3 gleich,
+    egal welche Registry aktiv ist.
     """
     if spalte.startswith("p_"):
         return spalte[2:]
@@ -216,22 +231,20 @@ def _kurz(spalte: str) -> str:
     return spalte
 
 
-# Torres' Selektionsschwelle in µmol/L. Dieselbe Zahl steckt als Default in
+# Torres' Selektionsschwelle in µmol/L, hier fuer die Spalte "% mit
+# mittlerer MIC <= 64" in T4. Dieselbe Zahl steckt als Default in
 # MICFilter und in APEXScorer.inaktiv_schwelle.
-# Hier nur fuer die Spalte "% mit mittlerer MIC <= 64" in T4.
 MIC_SCHWELLE = 64.0
 
 # Schwelle, ab der ein Haemolyse-Score als "haemolytisch" zaehlt (T6).
-# 0,46 ist der publizierte Arbeitspunkt von HemoPI2 fuer sein RF-Modell und
-# wird aus dem Scorer gelesen, nicht abgeschrieben. Dieselbe Begruendung wie beim AMP-Vote:
-# ein Vote braucht einen Klassifikator mit bekannter Kennlinie, nicht eine selbst gewaehlte Schwelle.
+# Aus dem Scorer gelesen, nicht abgeschrieben: 0,46 ist HemoPI2s
+# publizierter Arbeitspunkt fuer sein RF-Modell.
 #
-# Sie gilt auch fuer p_hemo_macrel, obwohl Macrel seine eigene Hemo/NonHemo-Entscheidung bei 0,5 faellt.
-# Die Rate hier kann dadurch von Macrels eigenem Label abweichen.
-# Das ist gewollt und dasselbe Prinzip wie bei is_AMP:
-# die Ja/Nein-Entscheidung faellt zentral und mit EINER Schwelle,
-# nicht je Tool mit seiner eigenen, sonst sind die beiden Anteile nicht vergleichbar und
-# kappa_hemo misst Schwellenunterschiede statt Uneinigkeit.
+# Sie gilt auch fuer p_hemo_macrel, obwohl Macrel selbst bei 0,5
+# entscheidet. Die Rate hier kann deshalb von Macrels Label abweichen,
+# aber gewollt: faellt die Ja/Nein-Entscheidung je Tool mit eigener
+# Schwelle, sind die Anteile nicht vergleichbar und kappa_hemo misst
+# Schwellenunterschiede statt Uneinigkeit.
 HEMO_SCHWELLE = HemoPIScorer.TOOL_SCHWELLE
 
 # Novelty-Schwellen aus Torres' Kriterien (T6).
@@ -254,21 +267,20 @@ def _rolle(name: str, decke: str = DECKE) -> str:
     return "Kandidat"
 
 
-# Laengengates der Fremdtools, Spalte -> {"min_len": int|None, "max_len": int|None}.
+# Laengengates der Fremdtools, Spalte -> {"min_len": int|None,
+# "max_len": int|None}.
 #
-# Die Werte werden NICHT hier gepflegt, sondern aus den Scorern gelesen:
-# Sie hier abzuschreiben waere eine zweite Wahrheit, die beim naechsten Toolwechsel auseinanderlaeuft.
-# Alle Grenzen sind Klassenattribute, es wird also nichts instanziiert.
-# Herkunft und Begruendung jeder Zahl stehen bei den Scorern in external.py, als Kommentar an min_len/max_len.
+# Aus den Scorern gelesen statt hier gepflegt: abgeschrieben waere es
+# eine zweite Wahrheit, die beim naechsten Toolwechsel
+# auseinanderlaeuft. Herkunft und Begruendung jeder Zahl stehen bei den
+# Scorern in external.py.
 #
-# Die Gates sind NICHT ineinander enthalten:
-# das effektive n des Panels ist die Schnittmenge aller Vote-Tools, nicht die Setgroesse
-# und die ausgeschlossenen Sequenzen sind nicht zufaellig, sondern die kuerzesten und
-# die laengsten. gate_gruende() im Scorer liefert die Aufschluesselung.
+# Die Gates sind nicht ineinander enthalten, das effektive n des Panels
+# ist die Schnittmenge aller Vote-Tools, nicht die Setgroesse. Die
+# Aufschluesselung liefert gate_gruende() im Scorer.
 #
-# Der Grund "nicht-kanonisch" kann hier nicht auftreten:
-# SequenceSet.__post_init__ lehnt Sequenzen mit Zeichen ausserhalb cfg.AS_alphabet schon beim Bauen ab.
-# Was ANIA verwirft (BJOUXZ), kommt also gar nicht erst in ein Set, sofern AS_alphabet die 20 Standard-AS sind.
+# Der Grund "nicht-kanonisch" kann hier nicht auftreten: SequenceSet
+# lehnt Zeichen ausserhalb cfg.AS_alphabet schon beim Bauen ab.
 GATES: dict[str, dict[str, int | None]] = {
     "p_macrel":      {"min_len": MacrelScorer.min_len,
                       "max_len": MacrelScorer.max_len},
@@ -280,8 +292,9 @@ GATES: dict[str, dict[str, int | None]] = {
                       "max_len": HemoPIScorer.max_len},
     "p_hemo_macrel": {"min_len": MacrelScorer.min_len,
                       "max_len": MacrelScorer.max_len},
-    # Lauf A, siehe SPALTEN_ROH. Gleiche Grenzen wie Macrel, aber die
-    # Schluessel muessen existieren, sonst fehlen T1 die Grund-Spalten.
+    # Abweichende Variante, siehe SPALTEN_ROH. Gleiche Grenzen wie
+    # Macrel, aber die Schluessel muessen existieren, sonst fehlen T1
+    # die Grund-Spalten.
     "p_macrel_roh": {"min_len": MacrelRohScorer.min_len,
                      "max_len": MacrelRohScorer.max_len},
     "p_hemo_macrel_roh": {"min_len": MacrelRohScorer.min_len,
@@ -292,8 +305,9 @@ GATES: dict[str, dict[str, int | None]] = {
 def _verteilung(werte: pd.Series, praefix: str) -> dict:
     """Median, IQR und n einer Metrik. NaN zaehlt nicht in den Nenner.
 
-    IQR als q1/q3 statt als eine Zahl: die Spannweite allein verschweigt,
-    ob die Verteilung nach oben oder unten schief liegt und bei MIC ist genau  das die interessante Richtung.
+    IQR als q1/q3 statt als eine Zahl: die Spannweite allein
+    verschweigt, ob die Verteilung nach oben oder unten schief liegt,
+    und bei MIC ist genau das die interessante Richtung.
     """
     gueltig = werte.dropna()
     n = len(gueltig)
@@ -306,11 +320,11 @@ def _verteilung(werte: pd.Series, praefix: str) -> dict:
 
 
 def _prozent(maske: pd.Series, bewertbar: pd.Series) -> float:
-    """Anteil in Prozent. Nenner sind die BEWERTBAREN Zeilen, nicht alle.
+    """Anteil in Prozent. Nenner sind die bewertbare Zeilen, nicht alle.
 
-    Sonst sinkt jeder Anteil mit der Coverage, und ein Tool,
-    dass die Haelfte der Sequenzen nicht annehmen konnte, sieht aus wie eines,
-    dass sie abgelehnt hat.
+    Sonst sinkt jeder Anteil mit der Coverage und ein Tool, das die
+    Haelfte der Sequenzen nicht annehmen konnte, sieht aus wie eines,
+    das sie abgelehnt hat.
     """
     n = int(bewertbar.sum())
     if not n:
@@ -323,8 +337,9 @@ def _spalte(s: SequenceSet, name: str) -> pd.Series:
 
     Fehlende Score-Spalten brechen eine Tabelle nicht ab,
     anders als fehlende Vote-Spalten, die VoteRule ablehnt.
-    Begruendung: ein Lauf ohne ANIA oder ohne id_max_train ist ein gueltiger Lauf mit weniger Spalten,
-    ein Vote ueber zwei statt drei Tools ist eine andere Groesse.
+    Begruendung: ein Lauf ohne ANIA oder ohne id_max_train ist ein
+    gueltiger Lauf mit weniger Spalten, ein Vote ueber zwei statt
+    drei Tools ist eine andere Groesse.
     """
     if name in s.data.columns:
         return s.data[name].astype(float)
@@ -334,17 +349,20 @@ def _spalte(s: SequenceSet, name: str) -> pd.Series:
 def panel_stem(sets: Iterable[str], datum: date | None = None) -> str:
     """Gemeinsamer Dateinamen-Stamm eines Panel-Laufs.
 
-    Benutzt build_stem aus evaluation, damit die Dateien neben den bisherigen
-    zwoelf Laeufen chronologisch einsortieren und gleich aussehen.
+    Benutzt build_stem aus evaluation, damit die Dateien neben den
+    bisherigen zwoelf Laeufen chronologisch einsortieren und
+    gleich aussehen.
     """
     return build_stem("panel", sets, datum=datum)
 
 
 @dataclass
 class PanelReport:
-    """Ergebnis eines Panel-Runs: benannte Tabellen plus benannte Figures.
+    """Ergebnis eines Panel-Runs: benannte Tabellen plus
+    benannte Figures.
 
-    Analog zu ComparisonResult in evaluation.py, damit sich beide gleich speichern lassen.
+    Analog zu ComparisonResult in evaluation.py, damit sich beide gleich
+    speichern lassen.
 
     Attributes:
         tabellen: {"T2_panel": DataFrame, ...}
@@ -369,18 +387,21 @@ class PanelReport:
     ) -> list[Path]:
         """Tabellen als CSV, Figures als PNG + PDF, Manifest als JSON.
 
-        Dateinamen folgen build_stem aus evaluation.py,
-        damit die Dateien neben den bisherigen Laeufen einsortieren:
-        <stem>__<name>.<endung>.
-        Die Suffix-Konvention mit doppeltem Unterstrich ist dieselbe wie in ComparisonResult.save.
+        Dateinamen folgen build_stem aus evaluation.py, damit die
+        Dateien neben den bisherigen Laeufen einsortieren:
+        <stem>__<name>.<endung>. Die Suffix-Konvention mit doppeltem
+        Unterstrich ist dieselbe wie in ComparisonResult.save.
 
         Args:
-            out_dir: Zielordner, wird angelegt. Fuer Eval-Laeufe cfg-seitig
-                RESULTS_DIR -- NICHT runs/, dort liegen die Trainingslaeufe.
+            out_dir: Zielordner, wird angelegt. Fuer
+            Eval-Laeufe cfg-seitig
+                RESULTS_DIR, nicht runs/, dort liegen
+                die Trainingslaeufe.
             stem: ueberschreibt self.stem, falls gesetzt.
             dpi: Aufloesung der PNGs. None -> cfg.plot_dpi.
             pdf: zusaetzlich als PDF speichern.
-                PDF ist vektoriell und bleibt beim Skalieren scharf, ein PNG nicht.
+                PDF ist vektoriell und bleibt beim Skalieren scharf, ein
+                PNG nicht.
             close: Figures nach dem Speichern schliessen.
                 Sonst bleiben bei sieben Sets alle Figures im Speicher.
 
@@ -400,7 +421,10 @@ class PanelReport:
 
         for name, fig in self.figures.items():
             basis = out_dir / f"{stamm}__{_slug(name)}"
-            fig.savefig(basis.with_suffix(".png"), dpi=dpi, bbox_inches="tight")
+            fig.savefig(
+    basis.with_suffix(".png"),
+    dpi=dpi,
+     bbox_inches="tight")
             geschrieben.append(basis.with_suffix(".png"))
             if pdf:
                 fig.savefig(basis.with_suffix(".pdf"), bbox_inches="tight")
@@ -408,20 +432,23 @@ class PanelReport:
             if close:
                 plt.close(fig)
 
-        # default=str, damit Path und date nicht am JSON-Encoder scheitern.
-        # Ohne das faellt der Lauf erst nach allen Tabellen um.
+        # default=str, damit Path und date nicht am JSON-Encoder
+        # scheitern. Ohne das faellt der Lauf erst nach allen
+        # Tabellen um.
         pfad = out_dir / f"{stamm}__manifest.json"
         pfad.write_text(
-            json.dumps(self.manifest, indent=2, ensure_ascii=False, default=str),
+            json.dumps(
+    self.manifest,
+    indent=2,
+    ensure_ascii=False,
+     default=str),
             encoding="utf-8",
         )
         geschrieben.append(pfad)
         return geschrieben
 
 
-# ---------------------------------------------------------------------------
-# 1. Tabellen
-# ---------------------------------------------------------------------------
+# === 3 Tabellen ===
 
 def tabelle_t1_sets(
     sets: Mapping[str, SequenceSet],
@@ -432,30 +459,33 @@ def tabelle_t1_sets(
 ) -> pd.DataFrame:
     """T1: Set-Uebersicht und Coverage.
 
-    n, n unique, % Duplikate, % exakt im Trainingsset, Laenge (Median, IQR,
-    min, max), und pro Scorer die Zahl der NaN mit Grund (zu kurz / zu lang / nicht-kanonisch / nicht in CSV).
+    n, n unique, % Duplikate, % exakt im Trainingsset, Laenge (Median,
+    IQR, min, max), und pro Scorer die Zahl der NaN mit Grund (zu kurz /
+    zu lang / nicht-kanonisch / nicht in CSV).
 
     Args:
         sets: die Sets des Laufs, Name -> SequenceSet.
         train_sequences: Trainingssequenzen des MODELLS fuer die Spalte:
             "% exakt im Trainingsset". None -> Spalte bleibt NaN.
             Bewusst ein eigener Parameter und nicht sets["train_amps"]:
-            seit die Decke der Holdout-Split ist,
-            muss das Trainingsset gar nicht mehr unter den bewerteten Sets sein.
-        registry: Spaltenregistry, None -> SPALTEN.
+            seit die Decke der Holdout-Split ist, muss das Trainingsset
+            gar nicht mehr unter den bewerteten Sets sein.
+        registry: Spaltenregistry, None -> Spalten.
         gates: Laengengates je Spalte fuer die Aufschluesselung der NaN,
-            None -> GATES (leer, siehe dort). Ohne Gates nur Zahl und Anteil.
+            None -> Gates (leer, siehe dort). Ohne Gates nur Zahl
+            und Anteil.
         decke: Name des Deckensets, nur fuer die Rollenspalte.
 
     Returns:
-        Eine Zeile je Set. Coverage-Spalten heissen cov_<tool> (Prozent bewertbar) und nan_<tool> (absolute Zahl).
+        Eine Zeile je Set. Coverage-Spalten heissen cov_<tool>
+        (Prozent bewertbar) und nan_<tool> (absolute Zahl).
     """
     reg = SPALTEN if registry is None else registry
     tore = GATES if gates is None else gates
     train = set(train_sequences) if train_sequences is not None else None
 
-    # Nur Spalten, die in mindestens einem Set vorkommen.
-    # Ein Lauf ohne ANIA soll keine leeren ANIA-Spalten in der Tabelle haben.
+    # Nur Spalten, die in mindestens einem Set vorkommen. Ein Lauf ohne
+    # ANIA soll keine leeren ANIA-Spalten in der Tabelle haben.
     score_spalten = [
         c for c in spalten_flach(reg)
         if any(c in s.data.columns for s in sets.values())
@@ -498,13 +528,16 @@ def tabelle_t1_sets(
             tor = tore.get(c)
             if tor is None:
                 continue
-            # Aufschluesselung nur ueber die tatsaechlich fehlenden Zeilen --
-            # eine zu kurze Sequenz, die trotzdem einen Score hat, ist kein
-            # Coverage-Verlust und gehoert hier nicht gezaehlt.
+            # Aufschluesselung nur ueber die tatsaechlich fehlenden
+            # Zeilen. Eine zu kurze Sequenz, die trotzdem einen
+            # Score hat, ist kein Coverage-Verlust und gehoert hier
+            # nicht gezaehlt.
             fehlt_maske = d[c].isna()
             min_len, max_len = tor.get("min_len"), tor.get("max_len")
-            kurz_n = int((fehlt_maske & (laenge < min_len)).sum()) if min_len else 0
-            lang_n = int((fehlt_maske & (laenge > max_len)).sum()) if max_len else 0
+            kurz_n = int((fehlt_maske & (laenge < min_len)).sum()
+                         ) if min_len else 0
+            lang_n = int((fehlt_maske & (laenge > max_len)).sum()
+                         ) if max_len else 0
             zeile[f"nan_kurz_{kurz}"] = kurz_n
             zeile[f"nan_lang_{kurz}"] = lang_n
             zeile[f"nan_sonstig_{kurz}"] = fehlend - kurz_n - lang_n
@@ -524,33 +557,39 @@ def tabelle_t2_panel(
     Pro Set: % positiv je Tool bei der Schwelle, dann 3/3, >=2/3, >=1/3,
     jede Zahl mit Wilson-Intervall, plus "Anteil der Decke".
 
-    Alle drei Konsensstufen werden IMMER berichtet. Der Abstand zwischen ihnen ist selbst ein Befund:
-    Ein grosser Spread heisst, die Sequenzen liegen in einem Bereich,
-    in dem die Tools uneinig und damit unzuverlaessig sind.
+    Alle drei Konsensstufen werden immer berichtet. Der Abstand zwischen
+    ihnen ist selbst ein Befund: Ein grosser Spread heisst, die
+    Sequenzen liegen in einem Bereich, in dem die Tools uneinig und
+    damit unzuverlaessig sind.
 
     Zwei verschiedene Nenner, und das ist Absicht:
 
         rate_<tool>   geteilt durch die Zahl der von DIESEM Tool bewerteten Sequenzen
-                      Sonst sieht ein Tool mit schlechter Coverage kuenstlich schwach aus,
-                      obwohl es nur weniger Sequenzen annehmen konnte.
-        rate_<k>von<m> geteilt durch n_bewertbar, also die Zeilen mit vollstaendigem Vote.
-                      Eine Konsensstufe ueber Zeilen zu zaehlen, bei denen ein Tool fehlt,
-                      waere keine Rate einer Regel mehr (siehe VoteRule, nan_policy).
+                      Sonst sieht ein Tool mit schlechter Coverage
+                      kuenstlich schwach aus, obwohl es nur weniger
+                      Sequenzen annehmen konnte.
+        rate_<k>von<m> geteilt durch n_bewertbar, also die Zeilen mit
+        vollstaendigem Vote.
+                      Eine Konsensstufe ueber Zeilen zu zaehlen, bei
+                      denen ein Tool fehlt, waere keine Rate einer Regel
+                      mehr (siehe VoteRule, nan_policy).
 
     Args:
         sets: die Sets des Laufs.
         regel: Vote-Regel; None -> VoteRule ueber SPALTEN["vote"].
-            min_votes der Regel spielt hier KEINE Rolle:
-            alle Stufen werden ohnehin berichtet, gezaehlt wird direkt ueber n_votes.
+            min_votes der Regel spielt hier keine Rolle: alle
+            Stufen werden ohnehin berichtet, gezaehlt wird direkt
+            ueber n_votes.
         decke: Set, durch dessen Rate normiert wird.
 
     Returns:
         Eine Zeile je Set. "anteil_decke_<k>von<m>" ist ein Verhaeltnis,
-        keine Prozentzahl: 0,80 heisst 80 % der Deckenrate. Fehlt das Deckenset,
-        bleiben diese Spalten NaN, build_report lehnt das ab.
+        keine Prozentzahl: 0,80 heisst 80 % der Deckenrate. Fehlt das
+        Deckenset, bleiben diese Spalten NaN, build_report lehnt das ab.
 
     Raises:
-        ValueError: wenn einem Set eine Vote-Spalte fehlt (ueber VoteRule).
+        ValueError: wenn einem Set eine Vote-Spalte fehlt
+        (ueber VoteRule).
     """
     regel = regel or VoteRule(spalten=tuple(SPALTEN["vote"]))
     m = len(regel.spalten)
@@ -572,7 +611,7 @@ def tabelle_t2_panel(
         for c in regel.spalten:
             werte = s.data[c]
             n_tool = int(werte.notna().sum())
-            # Strikt groesser, wie in VoteRule -- sonst stimmen die
+            # Strikt groesser, wie in VoteRule, sonst stimmen die
             # Einzelraten nicht mit dem Konsens zusammen.
             k_tool = int((werte > regel.schwelle).sum())
             zeile[f"rate_{_kurz(c)}"] = 100.0 * k_tool / n_tool if n_tool else np.nan
@@ -598,8 +637,9 @@ def tabelle_t2_panel(
     for stufe in stufen:
         sfx = f"{stufe}von{m}"
         referenz = zeilen.get(decke, {}).get(f"rate_{sfx}")
-        # Deckenrate 0 ergibt keine Division, sondern NaN: "unendlich mal
-        # besser als die Decke" waere keine Aussage, sondern ein Artefakt.
+        # Deckenrate 0 ergibt keine Division, sondern NaN:
+        # "unendlich mal besser als die Decke" waere keine Aussage,
+        # sondern ein Artefakt.
         if referenz and not pd.isna(referenz) and referenz > 0:
             tab[f"anteil_decke_{sfx}"] = tab[f"rate_{sfx}"] / referenz
         else:
@@ -615,20 +655,25 @@ def tabelle_t3_agreement(
 ) -> pd.DataFrame:
     """T3: Kappa-Matrix pro Set plus Verteilung der vote_pattern.
 
-    Die Matrix wird zu Spalten flachgeklopft (kappa_<a>_<b>),
-    weil alle Tabellen Sets als Zeilen haben. n wandert als echte Spalte mit:
-    attrs ueberlebt kein to_csv, und kappa ohne n ist nicht vergleichbar.
+    Die Matrix wird zu Spalten flachgeklopft (kappa_<a>_<b>), weil
+    alle Tabellen Sets als Zeilen haben. n wandert als echte
+    Spalte mit: attrs ueberlebt kein to_csv, und kappa ohne n ist
+    nicht vergleichbar.
 
-    kappa ist NaN, wenn beide Tools in einem Set ausnahmslos gleich urteilen (entartete Randverteilungen).
-    Das ist auf dem UniProt-Boden der Normalfall und heisst "nicht bestimmbar", nicht "keine Uebereinstimmung".
+    kappa ist NaN, wenn beide Tools in einem Set ausnahmslos gleich
+    urteilen (entartete Randverteilungen). Das ist auf dem
+    UniProt-Boden der Normalfall und heisst "nicht bestimmbar", nicht
+    "keine Uebereinstimmung".
 
     Auch hier zwei Nenner, absichtlich verschieden benannt:
 
-        muster_<bits>            Anteil an den VOLLSTAENDIGEN Votes.
-                                 Dadurch passt muster_111 genau zu rate_3von3 aus T2
-                                 und die Muster summieren sich auf 100 %.
+        muster_<bits>            Anteil an den vollstaendigen Votes.
+                                 Dadurch passt muster_111 genau zu
+                                 rate_3von3 aus T2 und die Muster
+                                 summieren sich auf 100 %.
         unvollstaendig_prozent   Anteil an ALLEN Zeilen des Sets.
-                                 Steht bewusst ausserhalb der Musterverteilung.
+                                 Steht bewusst ausserhalb
+                                 der Musterverteilung.
 
     Args:
         sets: die Sets des Laufs.
@@ -647,9 +692,10 @@ def tabelle_t3_agreement(
         for i in range(len(spalten))
         for j in range(i + 1, len(spalten))
     ]
-    # Alle moeglichen Muster vorgeben, auch die nie vorkommenden:
-    # eine Spalte, die in einem Lauf fehlt und im naechsten da ist, macht die Tabellen,
-    # sonst nicht mehr vergleichbar. Sortiert nach Stimmenzahl absteigend.
+    # Alle moeglichen Muster vorgeben, auch die nie vorkommenden: eine
+    # Spalte, die in einem Lauf fehlt und im naechsten da ist, macht
+    # die Tabellen, sonst nicht mehr vergleichbar. Sortiert nach
+    # Stimmenzahl absteigend.
     alle_muster = sorted(
         ("".join(bits) for bits in itertools.product("01", repeat=len(spalten))),
         key=lambda muster: (-muster.count("1"), muster),
@@ -690,19 +736,21 @@ def tabelle_t4_aktivitaet(
 ) -> pd.DataFrame:
     """T4: Aktivitaet.
 
-    Median und IQR von mic_apex und den ANIA-Spalten, % mit mittlerer MIC <= 64 µmol/L (Torres-Schwelle)
-    und Spearman rho zwischen APEX und ANIA INNERHALB jedes Sets.
+    Median und IQR von mic_apex und den ANIA-Spalten, % mit mittlerer
+    MIC <= 64 µmol/L (Torres-Schwelle) und Spearman rho zwischen APEX
+    und ANIA INNERHALB jedes Sets.
 
-    Keine Mittelung ueber Praediktoren hinweg: MIC-Modelle koennen ranken,
-    absolute Werte aber nicht zuverlaessig vorhersagen.
+    Keine Mittelung ueber Praediktoren hinweg: MIC-Modelle koennen
+    ranken, absolute Werte aber nicht zuverlaessig vorhersagen.
 
-    ACHTUNG, Torres-Falle: torres_cellbiomaterial.csv bringt elf eigene
-    Erregerspalten und average_MIC mit, gerechnet von Torres mit SEINEM APEX-Lauf.
-    Die duerfen hier nicht einfliessen -> "Torres' average_MIC"
-    gegen das eigene mic_apex zu stellen waere genau die oben ausgeschlossene
-    Mittelung ueber Praediktoren hinweg. Fuer alle Sets, Torres eingeschlossen,
-    zaehlt der Wert aus dem EIGENEN APEX-Lauf.
-    Torres' Spalten sind ein Abgleich (siehe 11_eval_run_torres_vs_aguirre.py), kein Panelwert.
+    Bei Vergleich mit Torres: torres_cellbiomaterial.csv bringt elf
+    eigene Erregerspalten und average_MIC mit, gerechnet von Torres mit
+    seinem APEX-Lauf. Die duerfen hier nicht einfliessen: Torres'
+    average_MIC gegen das eigene mic_apex zu stellen waere genau die
+    oben ausgeschlossene Mittelung ueber Praediktoren hinweg. Fuer alle
+    Sets, Torres eingeschlossen, zaehlt der Wert aus dem eigenen
+    APEX-Lauf. Torres' Spalten sind ein Abgleich (siehe
+    scripts/11_eval_run_torres_vs_aguirre.py), kein Panelwert.
 
     Args:
         sets: die Sets des Laufs.
@@ -711,8 +759,8 @@ def tabelle_t4_aktivitaet(
         mic_schwelle: Grenze in µmol/L fuer die Anteilsspalte.
 
     Returns:
-        Eine Zeile je Set. rho_apex_<ania> ist Spearman INNERHALB des Sets,
-        ueber die Zeilen mit beiden Werten, nie ueber Sets hinweg.
+        Eine Zeile je Set. rho_apex_<ania> ist Spearman INNERHALB des
+        Sets, ueber die Zeilen mit beiden Werten, nie ueber Sets hinweg.
     """
     reg = SPALTEN if registry is None else registry
     apex = str(reg["apex_mittel"])
@@ -736,8 +784,9 @@ def tabelle_t4_aktivitaet(
                 werte_ania <= mic_schwelle, werte_ania.notna()
             )
 
-            # Spearman nur ueber Zeilen mit BEIDEN Werten. Rangbasiert,
-            # weil MIC log-verteilt ist und ein Pearson-rho von den Saettigungswerten dominiert wuerde.
+            # Spearman nur ueber Zeilen mit beiden Werten. Rangbasiert,
+            # weil MIC log-verteilt ist und ein Pearson-rho von den
+            # Saettigungswerten dominiert wuerde.
             paar = pd.concat([werte_apex, werte_ania], axis=1).dropna()
             genug = (
                 len(paar) >= 3
@@ -764,19 +813,17 @@ def tabelle_t5_plausibilitaet(
     decke: str = DECKE,
     alpha: float = SHUFFLE_ALPHA,
 ) -> pd.DataFrame:
-    """T5: Median ppl_progen2, pppl_esm2, logR_shuffle,
-    % p_shuffle < 0,05, % flag_lowcomplex.
+    """T5: Median ppl_progen2, pppl_esm2, logR_shuffle, % p_shuffle <
+    alpha, % flag_lowcomplex.
 
-    Anker ist die Deckenzeile.
-    Torres berichtet 17,90 generiert / 15,83 gefiltert / 17,93 Trainingsset,
-    dass ist die Groessenordnung.
+    Anker ist die Deckenzeile. Torres berichtet 17,90 generiert / 15,83
+    gefiltert / 17,93 Trainingsset, das ist die Groessenordnung.
     pppl_esm2 ist Decoder-Diagnostik, kein Natuerlichkeitsbeleg.
 
-    ACHTUNG, Torres-Falle: torres_cellbiomaterial.csv bringt eine eigene ppl-Spalte mit,
-    die Torres selbst gerechnet hat. Sie gehoert NICHT in diese Tabelle.
-    Natuerlichkeit misst hier durchgehend der EIGENE ProGen2-Lauf ueber alle Sets,
-    sonst steht in der Torres-Zeile eine fremde Rechnung neben den eigenen.
-    Der Abgleich der beiden Zahlen ist eine eigene Pruefung und steht in 11_eval_run_torres_vs_aguirre.py.
+    Bei Vergleich mit Torres: torres_cellbiomaterial.csv bringt eine
+    eigene ppl-Spalte mit. Sie gehoert nicht in diese Tabelle.
+    Natuerlichkeit misst hier durchgehend der eigene ProGen2-Lauf, aus
+    demselben Grund wie bei mic_apex in tabelle_t4_aktivitaet.
 
     Args:
         sets: die Sets des Laufs.
@@ -806,9 +853,10 @@ def tabelle_t5_plausibilitaet(
         zeile[f"anteil_p_unter_{alpha:g}"] = _prozent(
             p_shuffle < alpha, p_shuffle.notna()
         )
-        # flag_lowcomplex ist bool, kommt aus der Parquet-Tabelle aber als 0/1 zurueck,
-        # deshalb ueber > 0.5 statt ueber == True.
-        zeile["anteil_lowcomplex"] = _prozent(lowcomplex > 0.5, lowcomplex.notna())
+        # flag_lowcomplex ist bool, kommt aus der Parquet-Tabelle aber
+        # als 0/1 zurueck, deshalb ueber > 0.5 statt ueber == True.
+        zeile["anteil_lowcomplex"] = _prozent(
+            lowcomplex > 0.5, lowcomplex.notna())
         zeilen.append(zeile)
 
     return pd.DataFrame(zeilen)
@@ -825,26 +873,29 @@ def tabelle_t6_novelty_sicherheit(
     % haemolytisch nach HemoPI und Macrel plus deren Uebereinstimmung.
 
     Zwei Novelty-Spalten, weil sie verschiedene Fragen beantworten:
-    ident_train ist die Memorisierungspruefung, ident_bekannt die Novelty-Aussage.
-    Torres macht nur Zweiteres.
+    ident_train ist die Memorisierungspruefung, ident_bekannt die
+    Novelty-Aussage. Torres macht nur Letzteres.
 
-    KnownAMPSimilarityScorer liefert die Identitaet gegen DRAMP/DBAASP/APD3,
-    TrainSimilarityScorer die gegen das eigene Trainingsset (max_ident_train).
-    Laeuft einer der beiden nicht mit, bleiben seine Spalten NaN.
-    Sie fallen nicht weg, damit in der Tabelle sichtbar bleibt, was fehlt.
+    KnownAMPSimilarityScorer liefert die Identitaet gegen
+    DRAMP/DBAASP/APD3, TrainSimilarityScorer die gegen das eigene
+    Trainingsset (max_ident_train). Laeuft einer der beiden nicht mit,
+    bleiben seine Spalten NaN. Sie fallen nicht weg, damit in der
+    Tabelle sichtbar bleibt, was fehlt.
 
-    Die Haemolyse-Uebereinstimmung ist Cohens kappa ueber die Zeilen,
-    in denen BEIDE Tools geurteilt haben. NaN heisst auch hier "nicht bestimmbar"
-    auf einem Set, auf dem beide ausnahmslos "nicht haemolytisch" sagen,
-    sind sie sich perfekt einig, aber kappa ist dort nicht definiert.
+    Die Haemolyse-Uebereinstimmung ist Cohens kappa ueber die Zeilen, in
+    denen BEIDE Tools geurteilt haben. NaN heisst auch hier "nicht
+    bestimmbar": auf einem Set, auf dem beide ausnahmslos "nicht
+    haemolytisch" sagen, sind sie sich perfekt einig, aber kappa ist
+    dort nicht definiert.
 
     Args:
-        sets: die Sets des Laufs.
-        registry: Spaltenregistry, None -> SPALTEN.
-        decke: Name des Deckensets, nur fuer die Rollenspalte.
+        sets: die Sets des Laufs. registry: Spaltenregistry, None ->
+        SPALTEN. decke: Name des Deckensets, nur fuer die Rollenspalte.
         schwellen: Identitaetsschwellen fuer die Anteilsspalten.
-        hemo_schwelle: oberhalb dessen ein Score als haemolytisch zaehlt (strikt groesser).
-            Default HEMO_SCHWELLE = HemoPI2s publizierter Arbeitspunkt 0,46.
+        hemo_schwelle: oberhalb dessen ein Score als haemolytisch zaehlt
+        (strikt groesser).
+            Default HEMO_SCHWELLE = HemoPI2s publizierter
+            Arbeitspunkt 0,46.
 
     Returns:
         Eine Zeile je Set.
@@ -870,9 +921,10 @@ def tabelle_t6_novelty_sicherheit(
         for spalte in hemo_spalten:
             werte = _spalte(s, spalte)
             kurz = _kurz(spalte)
-            # Strikt groesser, wie beim AMP-Vote.
-            # Zwei Konventionen im selben Bericht waere die schlechtere Variante.
-            zeile[f"anteil_{kurz}"] = _prozent(werte > hemo_schwelle, werte.notna())
+            # Strikt groesser, wie beim AMP-Vote. Zwei Konventionen im
+            # selben Bericht waere die schlechtere Variante.
+            zeile[f"anteil_{kurz}"] = _prozent(
+                werte > hemo_schwelle, werte.notna())
             zeile[f"n_{kurz}"] = int(werte.notna().sum())
 
         if len(hemo_spalten) == 2:
@@ -898,8 +950,8 @@ def metriken_standard(
 ) -> tuple[str, ...]:
     """Die acht Metriken, ueber die T7 standardmaessig testet.
 
-    Als Registry-Schluessel gefuehrt, nicht als Spaltennamen -- sonst muss
-    diese Liste beim Schemawechsel mitgepflegt werden.
+    Als Registry-Schluessel gefuehrt, nicht als Spaltennamen -- sonst
+    muss diese Liste beim Schemawechsel mitgepflegt werden.
     """
     reg = SPALTEN if registry is None else registry
     schluessel = (
@@ -917,33 +969,39 @@ def tabelle_t7_tests(
 ) -> pd.DataFrame:
     """T7: Mann-Whitney-U p, Cliffs delta mit Label, n je Gruppe, BH-q.
 
-    Effektstaerke immer neben dem p-Wert: bei n = 50 000 ist jeder Unterschied signifikant,
-    erst Cliffs delta sagt, ob er relevant ist.
-    Die BH-Korrektur laeuft ueber das GANZE Gitter (Paare x Metriken), nicht pro Metrik.
+    Effektstaerke immer neben dem p-Wert: bei n = 50 000 ist jeder
+    Unterschied signifikant, erst Cliffs delta sagt, ob er relevant ist.
+    Die BH-Korrektur laeuft ueber das GANZE Gitter (Paare x Metriken),
+    nicht pro Metrik.
 
-    Einzige Tabelle, die NICHT Sets als Zeilen hat:
-    eine Zeile ist ein Paarvergleich einer Metrik. Sets als Zeilen gibt es hier nicht,
-    weil eine Zeile zwei Sets betrifft.
+    Einzige Tabelle, die nicht Sets als Zeilen hat: eine Zeile ist ein
+    Paarvergleich einer Metrik. Sets als Zeilen gibt es hier nicht, weil
+    eine Zeile zwei Sets betrifft.
 
-    Das Vorzeichen von delta sagt die Richtung: positiv heisst, set_a hat die hoeheren Werte.
-    cliffs_label bewertet nur den Betrag, deshalb stehen beide Spalten nebeneinander.
+    Das Vorzeichen von delta sagt die Richtung: positiv heisst, set_a
+    hat die hoeheren Werte. cliffs_label bewertet nur den Betrag,
+    deshalb stehen beide Spalten nebeneinander.
 
-    Ein Paar, dessen Set fehlt, wird uebersprungen statt den Lauf abzubrechen.
-    Kandidatensets sind optional. Ein Test, der nicht laufen konnte (leere Gruppe, konstante Werte),
-    bekommt NaN und zaehlt damit auch nicht in die BH-Korrektur: man korrigiert nicht gegen Tests, die es nicht gab.
+    Ein Paar, dessen Set fehlt, wird uebersprungen statt den Lauf
+    abzubrechen. Kandidatensets sind optional. Ein Test, der nicht
+    laufen konnte (leere Gruppe, konstante Werte), bekommt NaN und
+    zaehlt damit auch nicht in die BH-Korrektur: man korrigiert nicht
+    gegen Tests, die es nicht gab.
 
     Args:
-        sets: die Sets des Laufs.
-        metriken: Spaltennamen. None -> metriken_standard(registry), gefiltert
+        sets: die Sets des Laufs. metriken: Spaltennamen. None ->
+        metriken_standard(registry), gefiltert
             auf die Spalten, die in beiden Sets des Paares vorkommen.
         paare: zu testende Paare (set_a, set_b).
         registry: Spaltenregistry, None -> SPALTEN.
 
     Returns:
-        Eine Zeile je (Paar, Metrik). Leer, wenn kein Paar vollstaendig ist.
+        Eine Zeile je (Paar, Metrik). Leer, wenn kein Paar
+        vollstaendig ist.
     """
     reg = SPALTEN if registry is None else registry
-    spalten = tuple(metriken) if metriken is not None else metriken_standard(reg)
+    spalten = tuple(
+        metriken) if metriken is not None else metriken_standard(reg)
 
     zeilen: list[dict] = []
     for set_a, set_b in paare:
@@ -972,8 +1030,9 @@ def tabelle_t7_tests(
                     "delta_label": cliffs_label(delta),
                 })
             except ValueError:
-                # Leere Gruppe oder durchgehend identische Werte. Kein Test,
-                # also auch kein p -- NaN statt einer erfundenen 1,0.
+                # Leere Gruppe oder durchgehend identische Werte.
+                # Kein Test, also auch kein p, NaN statt einer
+                # erfundenen 1,0.
                 zeile.update({"U": np.nan, "p": np.nan,
                               "delta": np.nan, "delta_label": ""})
             zeilen.append(zeile)
@@ -996,19 +1055,35 @@ def tabelle_t8_methionin(
     hemo_schwelle: float = HEMO_SCHWELLE,
     decke: str = DECKE,
 ) -> pd.DataFrame | None:
-    """T8: Lauf A gegen Lauf B, gepaart auf derselben Sequenz.
+    """T8: die zwei Macrel-Varianten eines Laufs, gepaart auf
+    derselben Sequenz.
 
-    Lauf A bewertet die Sequenz wie erzeugt (MacrelRohScorer stellt ein M voran, das Macrel wieder entfernt),
-    Lauf B die von Macrel um ein fuehrendes Methionin gekuerzte. Die Laeufe unterscheiden sich nur in den Macrel-Spalten.
-    AMPlify und AntiBP3 liefern in beiden dieselben Zahlen.
-    Diese Tabelle beantwortet, ob der Unterschied die Aussage traegt.
+    Es gibt keine zwei Laeufe, sondern einen Lauf mit zwei
+    Macrel-Spalten. Die Suffixe benennen die Varianten, nicht Laeufe:
 
-    Gepaart heisst: Nenner sind die Zeilen, in denen BEIDE Votes vollstaendig sind.
-    Zwei Raten auf verschiedenen Teilmengen zu vergleichen waere ein Vergleich der Coverage, nicht der Regel.
+        _a   p_macrel_roh   Macrel bewertet die Sequenz wie erzeugt,
+                            samt Initiator-Methionin (MacrelRohScorer).
+        _b   p_macrel       Macrel, wie es trainiert und publiziert ist.
+                            Grundlage von is_amp und aller
+                            uebrigen Tebellen.
 
-    Beide Votes werden hier selbst gerechnet und nicht aus dem Set gelesen:
-    VoteRule schreibt feste Spaltennamen (n_votes, is_amp, vote_pattern, vote_complete),
-    ein zweites apply() auf demselben Set ueberschreibt also stillschweigend das Ergebnis des ersten.
+    _b ist die primaere Variante, obwohl _a zuerst steht. Alle
+    diff_-Spalten sind b minus a, also Hauptzahl minus
+    Abweichung. Warum beide gefuehrt werden, steht bei
+    MacrelRohScorer in panel/external.py.
+
+    Was hier wandert, ist ausschliesslich Macrels Stimme: AMPlify und
+    AntiBP3 sehen in beiden Varianten dieselbe Eingabe, eine
+    Konsensstufe kippt also nur, wenn Macrel kippt.
+
+    Gepaart heisst: Nenner sind die Zeilen, in denen beide Votes
+    vollstaendig sind. Zwei Raten auf verschiedenen Teilmengen zu
+    vergleichen waere ein Vergleich der Coverage, nicht der Regel.
+
+    Beide Votes werden hier selbst gerechnet und nicht aus dem Set
+    gelesen: VoteRule schreibt feste Spaltennamen (n_votes, is_amp,
+    vote_pattern, vote_complete), ein zweites apply() auf demselben Set
+    ueberschreibt also stillschweigend das Ergebnis des ersten.
 
     Erzeugte Spalten, je Set eine Zeile:
         n, n_paare              Setgroesse und gepaarte Zeilen
@@ -1023,30 +1098,34 @@ def tabelle_t8_methionin(
         rate_<tool>_a/_b        Einzelrate der Spalten, die sich unterscheiden
         diff_<tool>             b minus a, in Prozentpunkten
         median_delta_<tool>     Median der gepaarten Differenz b minus a
-        anteil_<hemo>_a/_b      Haemolyse-Anteil, wenn die Registries sich auch dort unterscheiden
+        anteil_<hemo>_a/_b      Haemolyse-Anteil, wenn die Registries sich
+                                auch dort unterscheiden
 
-    n_wechsel_ohne_m prueft den Mechanismus:
-    eine Sequenz ohne fuehrendes M bekommt in beiden Laeufen dieselben Residuen vorgelegt
-    und kann sich nicht unterscheiden. Steht dort etwas anderes als 0, stimmt der Rueckweg nicht
-    (Join oder vorangestelltes M), und die Tabelle sagt dann nichts ueber Methionin.
+    n_wechsel_ohne_m prueft den Mechanismus: eine Sequenz ohne
+    fuehrendes M bekommt in beiden Varianten dieselben Residuen
+    vorgelegt und kann sich nicht unterscheiden. Steht dort etwas
+    anderes als 0, stimmt der Rueckweg nicht (Join oder vorangestelltes
+    M), und die Tabelle sagt dann nichts ueber Methionin.
 
     Args:
-        sets: die Sets des Laufs.
-        registry_a: Registry von Lauf A, None -> SPALTEN_ROH.
-        registry_b: Registry von Lauf B, None -> SPALTEN.
-        regel: Vorlage fuer schwelle, min_votes und nan_policy; ihre Spalten werden ignoriert.
-            Beide Laeufe bekommen dieselben Werte, sonst messen die Spalten unten einen Schwellenunterschied.
-        hemo_schwelle: Schwelle fuer die Haemolyse-Anteile, strikt groesser.
-        decke: Name des Deckensets, nur fuer die Rollenspalte.
+        sets: die Sets des Laufs. registry_a: Registry der abweichenden
+        Variante, None -> SPALTEN_ROH. registry_b: Registry der
+        Hauptzahl, None -> SPALTEN. regel: Vorlage fuer schwelle,
+        min_votes und nan_policy; ihre Spalten
+            werden ignoriert. Beide Varianten bekommen dieselben Werte,
+            sonst messen die Spalten unten einen Schwellenunterschied.
+        hemo_schwelle: Schwelle fuer die Haemolyse-Anteile, strikt
+        groesser. decke: Name des Deckensets, nur fuer die Rollenspalte.
 
     Returns:
-        Eine Zeile je Set.
-        None, wenn die beiden Registries sich nirgends  unterscheiden oder die Spalten,
-        die nur Lauf A hat, in keinem Set Werte haben.
+        Eine Zeile je Set. None, wenn die beiden Registries sich
+        nirgends unterscheiden oder die Spalten der abweichenden
+        Variante in keinem Set Werte haben.
 
     Raises:
-        ValueError: wenn die Registries verschieden viele Vote-Spalten haben
-            , dann sind die Konsensstufen nicht dieselbe Groesse.
+        ValueError: wenn die Registries verschieden viele
+        Vote-Spalten haben,
+            dann sind die Konsensstufen nicht dieselbe Groesse.
     """
     reg_a = SPALTEN_ROH if registry_a is None else registry_a
     reg_b = SPALTEN if registry_b is None else registry_b
@@ -1055,7 +1134,8 @@ def tabelle_t8_methionin(
     vote_a, vote_b = tuple(reg_a["vote"]), tuple(reg_b["vote"])
     if len(vote_a) != len(vote_b):
         raise ValueError(
-            f"Lauf A hat {len(vote_a)} Vote-Spalten, Lauf B {len(vote_b)}. "
+            f"Variante a hat {len(vote_a)} Vote-Spalten, Variante b "
+            f"{len(vote_b)}. "
             f"Die Konsensstufen waeren damit verschiedene Groessen."
         )
     def _regel(spalten: tuple[str, ...]) -> VoteRule:
@@ -1066,15 +1146,17 @@ def tabelle_t8_methionin(
             nan_policy=vorlage.nan_policy,
         )
 
-    # Nur die Spalten, die sich zwischen den Laeufen ueberhaupt unterscheiden.
+    # Nur die Spalten, die sich zwischen den Varianten
+    # ueberhaupt unterscheiden.
     vote_paare = [(a, b) for a, b in zip(vote_a, vote_b) if a != b]
     roh_a, roh_b = reg_a["hemo"], reg_b["hemo"]
     hemo_a = [roh_a] if isinstance(roh_a, str) else list(roh_a)
     hemo_b = [roh_b] if isinstance(roh_b, str) else list(roh_b)
     hemo_paare = [(a, b) for a, b in zip(hemo_a, hemo_b) if a != b]
 
-    # Geprueft werden die Spalten, die NUR Lauf A hat. Die gemeinsamen
-    # (p_amplify, p_antibp3) haben immer Werte und sagen hier nichts.
+    # Geprueft werden die Spalten der abweichenden Variante. Die
+    # gemeinsamen (p_amplify, p_antibp3) haben immer Werte und sagen
+    # hier nichts.
     eigen_a = [a for a, _ in vote_paare] + [a for a, _ in hemo_paare]
     if not eigen_a or not any(_hat_werte(sets, spalte) for spalte in eigen_a):
         return None
@@ -1117,7 +1199,8 @@ def tabelle_t8_methionin(
         zeile["wechsel_prozent"] = 100.0 * float(wechsel.mean()) if n_paare else np.nan
         zeile["n_nur_a"] = int((amp_a & ~amp_b).sum())
         zeile["n_nur_b"] = int((~amp_a & amp_b).sum())
-        zeile["kappa_is_amp"] = cohens_kappa(amp_a, amp_b) if n_paare else np.nan
+        zeile["kappa_is_amp"] = cohens_kappa(
+            amp_a, amp_b) if n_paare else np.nan
 
         m_start = s.data["sequence"].str.startswith("M").to_numpy(dtype=bool)
         zeile["anteil_m_start"] = (
@@ -1139,7 +1222,8 @@ def tabelle_t8_methionin(
                 zeile[f"rate_{kurz}_b"] = (
                     100.0 * float((werte_b > vorlage.schwelle).sum()) / n_paare)
                 zeile[f"diff_{kurz}"] = zeile[f"rate_{kurz}_b"] - zeile[f"rate_{kurz}_a"]
-                zeile[f"median_delta_{kurz}"] = float(np.median(werte_b - werte_a))
+                zeile[f"median_delta_{kurz}"] = float(
+                    np.median(werte_b - werte_a))
             else:
                 zeile[f"rate_{kurz}_a"] = np.nan
                 zeile[f"rate_{kurz}_b"] = np.nan
@@ -1162,15 +1246,16 @@ def tabelle_t8_methionin(
     return pd.DataFrame(zeilen)
 
 
-# ---------------------------------------------------------------------------
-# 2. Plots
-# ---------------------------------------------------------------------------
+# === 4 Plots ===
+
+# Durchgehend: Farbe kommt aus _gruppenfarben (dasselbe Set hat in jeder
+# Abbildung dieselbe Farbe), Linienart aus linienstil (Kandidat
+# durchgezogen, Boden gestrichelt, Decke gepunktet).
 #
-# Durchgehend: Farbe kommt aus _gruppenfarben (dasselbe Set hat in jeder Abbildung dieselbe Farbe),
-# Linienart aus linienstil (Kandidat durchgezogen, Boden gestrichelt, Decke gepunktet).
-#
-# Fehlt einer Abbildung ihre Spalte, gibt sie None zurueck statt eine leere Achse zu zeichnen.
-# build_report sammelt diese Faelle mit Begruendung ins Manifest, damit die Luecke dokumentiert ist und nicht nur fehlt.
+# Fehlt einer Abbildung ihre Spalte, gibt sie None zurueck statt eine
+# leere Achse zu zeichnen. build_report sammelt diese Faelle mit
+# Begruendung ins Manifest, damit die Luecke dokumentiert ist und nicht
+# nur fehlt.
 
 FIGSIZE = (5.5, 4.2)
 
@@ -1183,17 +1268,18 @@ def _stil(
     xlim: tuple[float | None, float | None] | None = None,
     ylim: tuple[float | None, float | None] | None = None,
 ) -> None:
-    """Gemeinsamer Achsenstil, damit die Abbildungen zu den bisherigen passen.
+    """Gemeinsamer Achsenstil, damit die Abbildungen zu den
+    bisherigen passen.
 
     Args:
-        ax: Achse.
-        titel, x, y: Titel und Achsenbeschriftungen.
-        xlim, ylim: Achsengrenzen als (unten, oben). Ein None darin laesst
-            die Seite automatisch -- (0, 0.05) begrenzt also nur oben, und
-            (None, 60) nur die rechte Seite. Gebraucht, weil mehrere
-            Abbildungen von einzelnen Ausreissern auseinandergezogen werden:
-            P1 reicht bis 190 Residuen, obwohl 95 % unter 50 liegen, und bei
-            der ECDF von mic_apex steckt alles Interessante unter y = 0,05.
+        ax: Achse. titel, x, y: Titel und Achsenbeschriftungen. xlim,
+        ylim: Achsengrenzen als (unten, oben). Ein None darin laesst
+            die Seite automatisch (0, 0.05) begrenzt also nur oben und
+            (None, 60) nur die rechte Seite. Gebraucht, weil einzelne
+            Ausreisser mehrere Abbildungen auseinanderziehen: die
+            Laengenachse reicht bis weit ueber den Bereich, in dem die
+            Masse der Sequenzen liegt, und bei der ECDF von mic_apex
+            steckt alles Interessante im untersten Prozentbereich.
     """
     ax.set_title(titel)
     ax.set_xlabel(x)
@@ -1205,10 +1291,10 @@ def _stil(
         ax.set_ylim(*ylim)
 
 
-# markerscale vergroessert NUR die Legendensymbole, nicht die Daten.
-# Noetig ist das bei Streudiagrammen: P5 und P6 zeichnen mit s=4 bzw. s=6,
-# und so klein ist in der Legende keine Farbe mehr zu unterscheiden.
-# Linien- und Balkenabbildungen brauchen es NICHT -- P9 etwa hat ohnehin
+# markerscale vergroessert nur die Legendensymbole, nicht die Daten.
+# Noetig ist das bei Streudiagrammen: P5 und P6 zeichnen mit s=4 bzw.
+# s=6 und so klein ist in der Legende keine Farbe mehr zu unterscheiden.
+# Linien- und Balkenabbildungen brauchen es nicht: P9 etwa hat ohnehin
 # grosse Marker, und ein gemeinsamer Default fuer beide Sorten macht die
 # einen unlesbar oder die anderen plump. Deshalb zwei Werte.
 LEGENDE_MARKERSCALE_STREU: float = 2.5
@@ -1234,22 +1320,24 @@ def _farben(
     sets: Mapping[str, SequenceSet],
     farben: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Farbzuordnung: entweder vorgegeben oder aus der Position abgeleitet.
+    """Farbzuordnung: entweder vorgegeben oder aus der
+    Position abgeleitet.
 
-    _gruppenfarben vergibt nach der POSITION im uebergebenen Dict. Wer eine
-    Teilauswahl plottet -- etwa nur Decke, Torres und Aguirre Big --, bekommt
-    deshalb andere Farben als in der Abbildung ueber alle sieben Sets.
-    Derselbe Satz haette dann in zwei Abbildungen derselben Arbeit zwei
-    Farben.
+    _gruppenfarben vergibt nach der Position im uebergebenen Dict. Wer
+    eine Teilauswahl plottet, etwa nur Decke, Torres und Aguirre Big,
+    bekommt deshalb andere Farben als in der Abbildung ueber alle sieben
+    Sets. Derselbe Satz haette dann in zwei Abbildungen derselben Arbeit
+    zwei Farben.
 
-    Mit `farben` laesst sich eine feste Zuordnung durchreichen, die einmal
-    aus der vollen Satzliste gebaut wurde:
+    Mit `farben` laesst sich eine feste Zuordnung durchreichen, die
+    einmal aus der vollen Satzliste gebaut wurde:
 
         FARBKARTE = dict(zip(alle_sets, cfg.plot_farben))
         plot_p2_ecdf(teilauswahl, "mic_apex", farben=FARBKARTE)
 
     Raises:
-        KeyError: wenn ein Set in `farben` fehlt. Lieber laut als mit einer
+        KeyError: wenn ein Set in `farben` fehlt. Lieber laut als
+        mit einer
             stillschweigend ergaenzten Ersatzfarbe.
     """
     if farben is None:
@@ -1264,7 +1352,9 @@ def _farben(
 
 
 def _hat_werte(sets: Mapping[str, SequenceSet], spalte: str) -> bool:
-    """True, wenn mindestens ein Set in dieser Spalte etwas anderes als NaN hat."""
+    """True, wenn mindestens ein Set in dieser Spalte etwas anderes als
+    NaN hat.
+    """
     return any(_spalte(s, spalte).notna().any() for s in sets.values())
 
 
@@ -1282,14 +1372,15 @@ def plot_p1_laengen(
 
     Sanity-Check und Erklaerung fuer die Coverage-Luecken in T1.
 
-    Relative Haeufigkeit statt absoluter Zahlen, weil die Sets verschieden
-    gross sind (50 000 gegen 1 938). Als Stufenkurve, weil Laenge ganzzahlig ist,
-    geglaettete Kurven erfinden dort Zwischenwerte.
+    Relative Haeufigkeit statt absoluter Zahlen, weil die Sets
+    verschieden gross sind (50 000 gegen 1 938). Als
+    Stufenkurve, weil Laenge ganzzahlig ist, geglaettete Kurven
+    erfinden dort Zwischenwerte.
 
     Args:
-        sets: die Sets des Laufs.
-        decke: Name des Deckensets, bestimmt die Linienart.
-        marken: senkrechte Linien, z.B. Laengengates der Tools (10, 100).
+        sets: die Sets des Laufs. decke: Name des Deckensets, bestimmt
+        die Linienart. marken: senkrechte Linien, z.B. Laengengates der
+        Tools (10, 100).
     """
     fig, ax = plt.subplots(figsize=FIGSIZE)
     farbkarte = _farben(sets, farben)
@@ -1319,9 +1410,10 @@ def standard_schwelle(
 ) -> float | None:
     """Senkrechte Schwelle fuer P2, je nach Metrik.
 
-    MIC-Spalten bekommen Torres' 64 µmol/L.
-    Perplexitaeten bekommen den Median des Deckensets, eine absolute PPL-Schwelle gibt es nicht,
-    die Decke IST der Massstab. Alles andere bekommt keine Linie, statt eine erfundene zu zeichnen.
+    MIC-Spalten bekommen Torres' 64 µmol/L. Perplexitaeten bekommen den
+    Median des Deckensets, eine absolute PPL-Schwelle gibt es nicht, die
+    Decke IST der Massstab. Alles andere bekommt keine Linie, statt eine
+    erfundene zu zeichnen.
     """
     reg = SPALTEN if registry is None else registry
     roh_ania = reg["ania"]
@@ -1347,16 +1439,16 @@ def plot_p2_ecdf(
     markerscale: float | None = None,
     titel: str | None = None,
 ) -> plt.Figure | None:
-    """P2 -- ECDF einer Metrik, alle Sets, mit Schwelle als Vertikale.
+    """P2: ECDF einer Metrik, alle Sets, mit Schwelle als Vertikale.
 
-    ECDF statt Violin: Schwellenanteile direkt ablesbar, keine Glaettungsartefakte
-    und Verteilungen mit sehr verschiedenen n bleiben vergleichbar.
+    ECDF statt Violin: Schwellenanteile direkt ablesbar, keine
+    Glaettungsartefakte und Verteilungen mit sehr verschiedenen n
+    bleiben vergleichbar.
 
     Args:
-        sets: die Sets des Laufs.
-        metrik: Spaltenname.
-        schwelle: Position der Vertikalen. None -> keine Linie.
-        log: logarithmische x-Achse. None -> automatisch fuer MIC-Spalten,
+        sets: die Sets des Laufs. metrik: Spaltenname. schwelle:
+        Position der Vertikalen. None -> keine Linie. log:
+        logarithmische x-Achse. None -> automatisch fuer MIC-Spalten,
             die ueber Groessenordnungen streuen.
         decke: bestimmt die Linienart.
 
@@ -1385,7 +1477,13 @@ def plot_p2_ecdf(
         ax.axvline(schwelle, color="0.3", linewidth=1.0, linestyle=(0, (4, 2)))
     if log:
         ax.set_xscale("log")
-    _stil(ax, titel or f"ECDF: {metrik}", metrik, "Anteil <= x", xlim=xlim, ylim=ylim)
+    _stil(
+    ax,
+    titel or f"ECDF: {metrik}",
+    metrik,
+    "Anteil <= x",
+    xlim=xlim,
+     ylim=ylim)
     _legende(ax, markerscale=markerscale)
     fig.tight_layout()
     return fig
@@ -1400,13 +1498,14 @@ def plot_p3_vote_pattern(
     markerscale: float | None = None,
     titel: str | None = None,
 ) -> plt.Figure:
-    """P3 -- gestapelter Balken der Stimmenzahl (0/1/2/3) pro Set.
+    """P3: gestapelter Balken der Stimmenzahl (0/1/2/3) pro Set.
 
     Zeigt die Konsensstruktur, nicht nur die Kopfzahl.
 
     Die Anteile gehen ueber ALLE Zeilen und summieren sich auf 100 %,
-    die unvollstaendigen Votes als eigenes Segment. Nur so sieht man an der Abbildung,
-    dass ein Set schlechte Coverage hat. In T2 steht das in einer eigenen Spalte, hier waere es sonst unsichtbar.
+    die unvollstaendigen Votes als eigenes Segment. Nur so sieht man an
+    der Abbildung, dass ein Set schlechte Coverage hat. In T2 steht das
+    in einer eigenen Spalte, hier waere es sonst unsichtbar.
 
     Sequenzielle Farben statt Gruppenfarben: die Stimmenzahl ist eine
     Ordnung, keine Kategorie.
@@ -1436,7 +1535,8 @@ def plot_p3_vote_pattern(
     if anteile[:, m + 1].any():
         ax.bar(namen, anteile[:, m + 1], bottom=unten, color="0.75",
                hatch="//", label="unvollstaendig")
-    _stil(ax, titel or "Verteilung der Stimmenzahl", "", "Anteil der Sequenzen (%)",
+    _stil(ax, titel or "Verteilung der "
+                       "Stimmenzahl", "", "Anteil der Sequenzen (%)",
           xlim=xlim, ylim=ylim)
     ax.tick_params(axis="x", rotation=45)
     for beschriftung in ax.get_xticklabels():
@@ -1454,12 +1554,13 @@ def plot_p4_apex_vs_ania(
     ylim: tuple[float | None, float | None] | None = None,
     titel: str | None = None,
 ) -> plt.Figure | None:
-    """P4: Streudiagramm APEX gegen ANIA pro Set, log-log,
-    mit Identitaetslinie und Spearman rho. Macht die APEX-Konservativitaet unmittelbar sichtbar.
+    """P4: Streudiagramm APEX gegen ANIA pro Set, log-log, mit
+    Identitaetslinie und Spearman rho. Macht die APEX-Konservativitaet
+    unmittelbar sichtbar.
 
     Returns:
-        None, wenn keine ANIA-Spalte Werte hat, der CsvScorer dafuer ist noch nicht gebaut.
-        build_report vermerkt das im Manifest.
+        None, wenn keine ANIA-Spalte Werte hat. build_report vermerkt
+        das im Manifest.
     """
     reg = SPALTEN if registry is None else registry
     apex = str(reg["apex_mittel"])
@@ -1498,15 +1599,16 @@ def plot_p4_apex_vs_ania(
         achse.set_xlabel(apex, fontsize=8)
         achse.set_ylabel(ania, fontsize=8)
         achse.grid(alpha=cfg.plot_grid_alpha)
-        # Gleiche Grenzen auf allen Facetten, sonst vergleicht man Ausschnitte.
+        # Gleiche Grenzen auf allen Facetten, sonst vergleicht
+        # man Ausschnitte.
         if xlim is not None:
             achse.set_xlim(*xlim)
         if ylim is not None:
             achse.set_ylim(*ylim)
     for achse in achsen.flat[len(namen):]:
         achse.set_visible(False)
-    # Facettentitel nennen Satz, rho und n; `titel` setzt zusaetzlich eine
-    # Ueberschrift ueber das ganze Raster.
+    # Facettentitel nennen Satz, rho und n: `titel` setzt zusaetzlich
+    # eine Ueberschrift ueber das ganze Raster.
     if titel:
         fig.suptitle(titel)
     fig.tight_layout()
@@ -1523,14 +1625,16 @@ def plot_p5_shuffle(
     markerscale: float | None = None,
     titel: str | None = None,
 ) -> plt.Figure | None:
-    """P5: x = PPL original, y = mittlere PPL der Permutationen, ein Punkt pro Sequenz, Identitaetslinie.
+    """P5: x = PPL original, y = mittlere PPL der Permutationen, ein
+    Punkt pro Sequenz, Identitaetslinie.
 
-    Punkte oberhalb der Linie haben Ordnungsinformation.
-    Diese eine Abbildung erklaert den Shuffle-Score vollstaendigdeutlich.
+    Punkte oberhalb der Linie haben Ordnungsinformation. Diese Abbildung
+    erklaert den Shuffle-Score vollstaendig.
 
-    Die y-Groesse steht in KEINER Spalte: ShuffleScorer liefert R, logR, z, p,
-    sd und das Flag, nicht die Permutations-PPL selbst. Sie ist aber exakt rekonstruierbar.
-    logR ist definitionsgemaess mean_k L(pi_k) - L(s), und PPL = exp(L), also
+    Die y-Groesse steht in KEINER Spalte: ShuffleScorer liefert R, logR,
+    z, p, sd und das Flag, nicht die Permutations-PPL selbst. Sie ist
+    aber exakt rekonstruierbar. logR ist definitionsgemaess mean_k
+    L(pi_k) - L(s), und PPL = exp(L), also
 
         PPL_shuffle = PPL_original * exp(logR)
 
@@ -1563,7 +1667,8 @@ def plot_p5_shuffle(
                     permutiert.min(), permutiert.max()]
     if grenzen:
         spanne = [min(grenzen), max(grenzen)]
-        ax.plot(spanne, spanne, color="0.3", linewidth=0.8, linestyle=(0, (4, 2)))
+        ax.plot(spanne, spanne, color="0.3",
+                linewidth=0.8, linestyle=(0, (4, 2)))
         ax.set_xscale("log")
         ax.set_yscale("log")
     _stil(ax, titel or "Shuffle: Ordnung gegen Komposition",
@@ -1588,13 +1693,14 @@ def plot_p6_novelty_vs_aktivitaet(
 ) -> plt.Figure | None:
     """P6: x = ident_train, y = mic_apex.
 
-    Die Memorisierungspruefung: sitzen die potenten Sequenzen alle bei hoher Identitaet, hat das Modell kopiert.
+    Die Memorisierungspruefung: sitzen die potenten Sequenzen alle bei
+    hoher Identitaet, hat das Modell kopiert.
 
     Returns:
-        None, wenn max_ident_train keine Werte hat, der TrainSimilarityScorer
-        also nicht mitgelaufen ist. Bewusst KEIN Ersatz durch
-        max_ident_bekannt: das waere eine Novelty-Abbildung mit der
-        Beschriftung einer Memorisierungspruefung.
+        None, wenn max_ident_train keine Werte hat, der
+        TrainSimilarityScorer also nicht mitgelaufen ist. Kein Ersatz
+        durch max_ident_bekannt, das waere eine Novelty-Abbildung mit
+        der Beschriftung einer Memorisierungspruefung.
     """
     reg = SPALTEN if registry is None else registry
     id_train, apex = str(reg["id_train"]), str(reg["apex_mittel"])
@@ -1604,7 +1710,8 @@ def plot_p6_novelty_vs_aktivitaet(
     fig, ax = plt.subplots(figsize=FIGSIZE)
     farbkarte = _farben(sets, farben)
     for name, s in sets.items():
-        paar = pd.concat([_spalte(s, id_train), _spalte(s, apex)], axis=1).dropna()
+        paar = pd.concat(
+            [_spalte(s, id_train), _spalte(s, apex)], axis=1).dropna()
         paar = paar[paar.iloc[:, 1] > 0]
         if not len(paar):
             continue
@@ -1632,21 +1739,26 @@ def plot_p7_komposition(
     """P7: Heatmap Sets x 20 AS als z-Scores gegen die Decke.
 
     Rechnet die Anteile NICHT selbst, sondern nimmt die Tabelle von
-    CompositionComparison aus evaluation.py (Spalten anteil, anteil_referenz, n_residuen) und bildet daraus:
+    CompositionComparison aus evaluation.py (Spalten anteil,
+    anteil_referenz, n_residuen) und bildet daraus:
 
-        z = (p_set - p_decke) / sqrt(p_decke * (1 - p_decke) / n_residuen)
+        z = (p_set - p_decke) / sqrt(p_decke * (1 - p_decke)
+        / n_residuen)
 
-    also den binomialen Standardfehler. Der Unterschied zum log2-Enrichment,
-    das CompositionComparison zeichnet: z beruecksichtigt n.
-    Derselbe Anteilsunterschied ist bei 50 000 Sequenzen ein starker Befund
-    und bei 1 938 Rauschen. Das Enrichment sieht in beiden Faellen gleich aus.
+    also den binomialen Standardfehler. Der Unterschied zum
+    log2-Enrichment, das CompositionComparison zeichnet: z
+    beruecksichtigt n. Derselbe Anteilsunterschied ist bei 50 000
+    Sequenzen ein starker Befund und bei 1 938 Rauschen. Das Enrichment
+    sieht in beiden Faellen gleich aus.
 
     Divergierende Farbskala statt cfg.plot_cmap: z hat ein Vorzeichen
-    und eine sequenzielle Skala wie viridis macht "deutlich weniger" und
-    "deutlich mehr" optisch gleich auffaellig, ohne die Richtung zu zeigen.
+    und eine sequenzielle Skala wie viridis macht "deutlich weniger"
+    und "deutlich mehr" optisch gleich auffaellig, ohne die Richtung
+    zu zeigen.
 
     Returns:
-        None, wenn das Deckenset fehlt, ohne Referenz, gibt es keinen z-Score.
+        None, wenn das Deckenset fehlt, ohne Referenz gibt es keinen
+        z-Score.
     """
     if decke not in sets:
         return None
@@ -1659,7 +1771,8 @@ def plot_p7_komposition(
     standardfehler = np.sqrt(
         tab["anteil_referenz"] * (1.0 - tab["anteil_referenz"]) / tab["n_residuen"]
     )
-    tab = tab.assign(z=(tab["anteil"] - tab["anteil_referenz"]) / standardfehler)
+    tab = tab.assign(
+        z=(tab["anteil"] - tab["anteil_referenz"]) / standardfehler)
     matrix = tab.pivot(index="gruppe", columns="aminosaeure", values="z")
     matrix = matrix.reindex([n for n in sets if n in matrix.index])
 
@@ -1676,9 +1789,7 @@ def plot_p7_komposition(
     return fig
 
 
-# ---------------------------------------------------------------------------
-# 3. Plots, nur mit build_report(optional=True)
-# ---------------------------------------------------------------------------
+# === 5 Plots, nur mit build_report(optional=True) ===
 
 def plot_p8_position(
     sets: Mapping[str, SequenceSet],
@@ -1687,13 +1798,15 @@ def plot_p8_position(
 ) -> dict[str, plt.Figure]:
     """P8: Positionsprofil ueber PositionalComparison.
 
-    Gezeichnet werden die haeufigsten Aminosaeuren je Position. Eine Ladungs-
-    oder Hydrophobizitaetskurve ueber die relative Position waere die  aussagekraeftigere Variante,
-    braeuchte aber eine Aminosaeureskala (Kyte-Doolittle o.ae.), die es im Paket nicht gibt,
+    Gezeichnet werden die haeufigsten Aminosaeuren je Position. Eine
+    Ladungs- oder Hydrophobizitaetskurve ueber die relative Position
+    waere die aussagekraeftigere Variante, braeuchte aber eine
+    Aminosaeureskala (Kyte-Doolittle o.Ae.), die es im Paket nicht gibt,
     also einen neuen Scorer statt einer Wiederverwendung.
 
     Gibt ein DICT zurueck, nicht eine Figure:
-    PositionalComparison liefert eine Heatmap PRO Set, sieben Sets passen nicht in eine Achse.
+    PositionalComparison liefert eine Heatmap PRO Set, sieben
+    Sets passen nicht in eine Achse.
 
     Returns:
         {Setname: Figure}. Leer, wenn keine Sequenzen da sind.
@@ -1702,7 +1815,10 @@ def plot_p8_position(
         (int(s.data["length"].max()) for s in sets.values() if len(s.data)),
         default=50,
     ))
-    ergebnis = PositionalComparison(top_k=top_k, max_length=laenge).compare(dict(sets))
+    ergebnis = PositionalComparison(
+    top_k=top_k,
+    max_length=laenge).compare(
+        dict(sets))
     return dict(ergebnis.figures)
 
 
@@ -1716,8 +1832,8 @@ def plot_p9_konsens_abfall(
     markerscale: float | None = None,
     titel: str | None = None,
 ) -> plt.Figure:
-    """P9: % verbleibend gegen Konsensschwelle (1/3, 2/3, 3/3), eine Linie
-    pro Set. Kompakte Variante von T2.
+    """P9: % verbleibend gegen Konsensschwelle (1/3, 2/3, 3/3), eine
+    Linie pro Set. Kompakte Variante von T2.
 
     Nenner ist n_bewertbar, genau wie in T2, sonst stehen in Tabelle
     und Abbildung zwei verschiedene Zahlen fuer dieselbe Aussage.
@@ -1760,24 +1876,25 @@ def plot_violin(
     """Violinplot einer Metrik ueber alle Sets, ein Koerper je Satz.
 
     Ergaenzung zur ECDF aus P2, kein Ersatz: die ECDF laesst Schwellen-
-    anteile exakt ablesen, der Violinplot zeigt die FORM der Verteilung --
+    anteile exakt ablesen, der Violinplot zeigt die Form der Verteilung
     Zweigipfligkeit etwa, die in einer ECDF nur als Knick erscheint.
 
-    Bei MIC-Spalten wird auf log10 der WERTE gerechnet und nicht die Achse
-    nachtraeglich logarithmiert. Der Unterschied ist nicht kosmetisch:
-    violinplot schaetzt die Dichte mit einer Bandbreite im uebergebenen
-    Raum. Eine danach auf log gestellte Achse zeigt eine Dichte, die in
-    linearem Raum geschaetzt wurde -- die Koerperform waere dann schlicht
-    falsch. Die Achse heisst deshalb ehrlich "log10(...)", wie in der
-    Praediktoren-Validierung auch.
+    Bei MIC-Spalten wird auf log10 der Werte gerechnet und nicht die
+    Achse nachtraeglich logarithmiert. Der Unterschied ist nicht
+    kosmetisch: violinplot schaetzt die Dichte mit einer Bandbreite im
+    uebergebenen Raum. Eine danach auf log gestellte Achse zeigt eine
+    Dichte, die in linearem Raum geschaetzt wurde, die Koerperform waere
+    dann schlicht falsch. Die Achse heisst deshalb ehrlich "log10(...)",
+    wie in der Praediktoren-Validierung auch.
 
     Args:
-        sets: die Sets des Laufs, Reihenfolge bestimmt die Reihenfolge der
+        sets: die Sets des Laufs, Reihenfolge bestimmt die
+        Reihenfolge der
             Koerper.
-        metrik: Spaltenname.
-        log: log10 der Werte. None -> automatisch fuer MIC-Spalten.
-        schwelle: waagerechte Linie, in derselben Einheit wie die Rohdaten
-            (also 64, nicht log10(64)) -- umgerechnet wird hier.
+        metrik: Spaltenname. log: log10 der Werte. None -> automatisch
+        fuer MIC-Spalten. schwelle: waagerechte Linie, in derselben
+        Einheit wie die Rohdaten
+            (also 64, nicht log10(64)) -> umgerechnet wird hier.
         farben: feste Farbzuordnung, siehe _farben.
         xlim, ylim: Achsengrenzen; ylim in der DARGESTELLTEN Einheit.
         titel: ueberschreibt den Standardtitel.
@@ -1846,24 +1963,27 @@ def plot_p1_heatmap(
     """P1 als Heatmap: Sets als Zeilen, Laengenklassen als Spalten.
 
     Die Linienfassung (plot_p1_laengen) legt sieben zackige Kurven
-    uebereinander, von denen die unterste kaum zu sehen ist, und wird von
-    einzelnen langen Sequenzen auf eine Achse bis 190 Residuen gezogen,
-    obwohl 95 % unter 50 liegen. Als Heatmap verdeckt nichts etwas anderes,
-    und der Schwanz laesst sich sauber abschneiden statt zu stauchen.
+    uebereinander, von denen die unterste kaum zu sehen ist, und wird
+    von einzelnen langen Sequenzen auf eine Achse bis 190 Residuen
+    gezogen, obwohl 95 % unter 50 liegen. Als Heatmap verdeckt nichts
+    etwas anderes, und der Schwanz laesst sich sauber abschneiden statt
+    zu stauchen.
 
-    ZEILENWEISE normiert: jede Zeile summiert sich ueber ihre Laengen-
-    klassen auf 100 %. Ohne das verglichen man die SETGROESSEN -- torres
-    mit 50 000 wuerde test_amps mit 19 672 schlicht ueberstrahlen.
+    Zeilenweise normiert: jede Zeile summiert sich ueber ihre
+    Laengenklassen auf 100 %. Ohne das verglich man die Set Groessen:
+    ein Kandidatenset mit 50 000 Sequenzen wuerde die Decke mit knapp 2
+    000 schlicht ueberstrahlen.
 
     Args:
         sets: die Sets des Laufs, Reihenfolge = Zeilenreihenfolge.
-        max_length: letzte dargestellte Laenge. None -> 99. Perzentil ueber
+        max_length: letzte dargestellte Laenge. None -> 99.
+        Perzentil ueber
             alle Sets, aufgerundet auf die naechste Klasse. Was darueber
-            liegt, kommt in eine Sammelspalte, statt weggelassen zu werden:
-            ein abgeschnittener Schwanz, den niemand sieht, ist eine
-            stillschweigende Behauptung ueber die Daten.
-        bin_breite: Breite einer Laengenklasse in Residuen.
-        cmap: sequentielle Colormap. Keine divergierende wie bei P7 -- hier
+            liegt, kommt in eine Sammelspalte, statt weggelassen zu
+            werden: ein abgeschnittener Schwanz, den niemand sieht, ist
+            eine stillschweigende Behauptung ueber die Daten.
+        bin_breite: Breite einer Laengenklasse in Residuen. cmap:
+        sequentielle Colormap. Keine divergierende wie bei P7 -- hier
             gibt es keinen Nullpunkt, von dem aus es in zwei Richtungen
             ginge, sondern nur "wenig" bis "viel".
         titel: ueberschreibt den Standardtitel.
@@ -1878,7 +1998,13 @@ def plot_p1_heatmap(
 
     if max_length is None:
         alle = np.concatenate(list(laengen.values()))
-        max_length = int(np.ceil(np.percentile(alle, 99) / bin_breite) * bin_breite)
+        max_length = int(
+    np.ceil(
+        np.percentile(
+            alle,
+            99) /
+            bin_breite) *
+             bin_breite)
 
     kanten = np.arange(0, max_length + bin_breite, bin_breite)
     zeilen, namen = [], []
@@ -1907,9 +2033,7 @@ def plot_p1_heatmap(
     return fig
 
 
-# ---------------------------------------------------------------------------
-# 4. Orchestrierung
-# ---------------------------------------------------------------------------
+# === 6 Orchestrierung ===
 
 def build_report(
     sets: Mapping[str, SequenceSet],
@@ -1924,34 +2048,41 @@ def build_report(
     optional: bool = True,
     datum: date | None = None,
 ) -> PanelReport:
-    """Baut alle Tabellen und Pflicht-Plots und fuellt einen PanelReport.
+    """Baut alle Tabellen und Pflicht-Plots und fuellt
+    einen PanelReport.
 
     Fehlende Pflicht-Baselines werden hier abgelehnt:
-    ohne Decke gibt es keinen Nenner fuer "Anteil der Decke" und ohne Boeden ist jede Rate bedeutungslos.
-    Fehlende Kandidatensets sind dagegen in Ordnung, ihre Zeile faellt einfach weg.
+    ohne Decke gibt es keinen Nenner fuer "Anteil der Decke" und
+    ohne Boeden ist jede Rate bedeutungslos.
+    Fehlende Kandidatensets sind dagegen in Ordnung,
+    ihre Zeile faellt einfach weg.
 
-    Nicht gezeichnete Abbildungen landen mit Begruendung unter manifest["uebersprungen"].
-    Eine fehlende Abbildung ohne Vermerk ist von einer vergessenen nicht zu unterscheiden.
+    Nicht gezeichnete Abbildungen landen mit Begruendung unter
+    manifest["uebersprungen"]. Eine fehlende Abbildung ohne Vermerk ist
+    von einer vergessenen nicht zu unterscheiden.
 
     Args:
-        sets: alle Sets des Laufs.
-        metriken: Spalten fuer T7. None -> metriken_standard(registry).
-        regel: Vote-Regel. None -> VoteRule ueber der Registry.
-        manifest: Grunddaten des Laufs (Checkpoint, Sampler, Seeds, Toolversionen, Git-Commit).
-            Wird ergaenzt, nicht ersetzt. Den Git-Commit muss das aufrufende Skript liefern,
-            eine Bibliothek sollte dafuer kein git aufrufen.
+        sets: alle Sets des Laufs. metriken: Spalten fuer T7. None ->
+        metriken_standard(registry). regel: Vote-Regel. None -> VoteRule
+        ueber der Registry. manifest: Grunddaten des Laufs (Checkpoint,
+        Sampler, Seeds, Toolversionen, Git-Commit).
+            Wird ergaenzt, nicht ersetzt. Den Git-Commit muss das
+            aufrufende Skript liefern, eine Bibliothek sollte dafuer
+            kein git aufrufen.
         decke: Set, gegen das normiert wird.
         registry: Spaltenregistry. None -> SPALTEN.
         train_sequences: Trainingssequenzen des Modells fuer T1.
         paare: Vergleichspaare fuer T7.
         ecdf_metriken: Metriken, fuer die P2 gezeichnet wird.
-            None -> die vier aussagekraeftigsten. Alle acht waeren 16 Dateien allein fuer P2.
+            None -> die vier aussagekraeftigsten.
+            Alle acht waeren 16 Dateien allein fuer P2.
         optional: auch P8 und P9 bauen.
         datum: fuer den Dateinamen-Stamm. None -> heute.
 
     Returns:
-        PanelReport mit T1-T7, P1-P7 (und P8, P9) sowie gefuelltem Manifest.
-        T8 kommt dazu, sobald die Spalten von Lauf A vorliegen.
+        PanelReport mit T1-T7, P1-P7 (und P8, P9) sowie gefuelltem
+        Manifest. T8 kommt dazu, sobald die Spalten der abweichenden
+        Macrel-Variante vorliegen (MacrelRohScorer mitgelaufen).
 
     Raises:
         ValueError: wenn eine Pflicht-Baseline fehlt.
@@ -1964,7 +2095,8 @@ def build_report(
         raise ValueError(
             f"Pflicht-Baselines fehlen: {fehlend}. Vorhanden: {list(sets)}. "
             f"Ohne Decke gibt es keinen Nenner fuer 'Anteil der Decke'."
-            f"Ohne Boeden keine Spezifitaetskontrolle,eine Konsensrate ohne Referenz ist bedeutungslos."
+            f"Ohne Boeden keine Spezifitaetskontrolle,eine Konsensrate ohne "
+            f"Referenz ist bedeutungslos."
         )
 
     tabellen = {
@@ -1983,12 +2115,14 @@ def build_report(
     figures: dict[str, plt.Figure] = {}
     uebersprungen: dict[str, str] = {}
 
-    # T8 vergleicht die beiden Macrel-Laeufe und haengt deshalb nicht an der
-    # Registry dieses Reports: sie ist in Lauf A und Lauf B dieselbe Tabelle.
+    # T8 vergleicht die beiden Macrel-Laeufe und haengt deshalb nicht an
+    # der Die uebrigen Tabellen stehen auf der Hauptzahl: T8 ist die
+    # einzige, die beide Macrel-Varianten braucht.
     t8 = tabelle_t8_methionin(sets, regel=regel, decke=decke)
     if t8 is None:
         uebersprungen["T8_methionin"] = (
-            "keine Spalte von Lauf A mit Werten (MacrelRohScorer nicht gelaufen)"
+            "keine Spalte der abweichenden Macrel-Variante mit Werten "
+            "(MacrelRohScorer nicht gelaufen)"
         )
     else:
         tabellen["T8_methionin"] = t8
@@ -2009,7 +2143,8 @@ def build_report(
         else:
             figures[f"P2_ecdf_{_slug(metrik)}"] = figur
 
-    figures["P3_vote_pattern"] = plot_p3_vote_pattern(sets, regel=regel, decke=decke)
+    figures["P3_vote_pattern"] = plot_p3_vote_pattern(
+        sets, regel=regel, decke=decke)
 
     for schluessel, bauer, grund in (
         ("P4_apex_vs_ania", lambda: plot_p4_apex_vs_ania(sets, registry=reg),

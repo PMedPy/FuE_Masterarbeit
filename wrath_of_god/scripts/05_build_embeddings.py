@@ -1,12 +1,13 @@
-"""05 -- Vorberechnete ESM-2-Embeddings als Cache, ein File pro Split.
+"""05: Vorberechnete ESM-2-Embeddings als Cache, ein File pro Split.
 
-Fuenfter Schritt. Schickt jede Sequenz einmal durch ESM-2 und legt die
-Embeddings als Tensor-Datei ab, damit das Training sie nur noch lesen muss.
+Fuenfter Schritt. Schickt jede Sequenz einmal durch ESM-2 und legt
+die Embeddings als Tensor-Datei ab, damit das Training sie nur noch
+lesen muss.
 
 
-Der Cache enthaelt ROHE Embeddings, nicht standardisierte. Nur so bleibt der
-Schalter standardize=True/False im Data_coordinator moeglich, und mu/sigma
-lassen sich austauschen, ohne ESM neu laufen zu lassen.
+Der Cache enthaelt rohe Embeddings, nicht standardisierte. Nur so bleibt
+der Schalter standardize=True/False im Data_coordinator moeglich, und
+mu/sigma lassen sich austauschen, ohne ESM neu laufen zu lassen.
 
 IN  : data_tracked/split_t075.csv
       data/all19K_unclustered.faa
@@ -17,21 +18,24 @@ Inhalt jeder Datei (dict):
     "lengths"  Tensor (N,) int64            -- echte Residuen je Sequenz
     "ids"      list[str] der Laenge N       -- AMP_x, in derselben Reihenfolge
 
-Die drei Eintraege sind zeilenweise ausgerichtet: emb[i] gehoert zu ids[i] und
-hat lengths[i] echte Residuen.
+Die drei Eintraege sind zeilenweise ausgerichtet: emb[i] gehoert zu
+ids[i] und hat lengths[i] echte Residuen.
 
 Zwei Entwurfsentscheidungen, die im Code leicht zu uebersehen sind:
 
-1. Sortiert nach Sequenzlaenge. encode() laesst den batch_converter auf die
-   laengste Sequenz IM BATCH padden -- unsortiert zieht eine 50er alle anderen
-   mit hoch (gemessener Faktor 2,2 an Tokens). Sortiert wird im DataFrame,
-   damit ID, Sequenz und Laenge zusammenbleiben; die Reihenfolge im Cache ist
-   deshalb NICHT die der FASTA, sondern nach Laenge aufsteigend. Ueber "ids"
-   bleibt die Zuordnung trotzdem eindeutig.
+1. Sortiert nach Sequenzlaenge. encode() laesst den batch_converter
+auf die
+   laengste Sequenz im Batch padden. Unsortiert zieht eine 50er alle
+   anderen mit hoch (gemessener Faktor 2,2 an Tokens). Sortiert wird
+   im DataFrame, damit ID, Sequenz und Laenge zusammenbleiben; die
+   Reihenfolge im Cache ist deshalb nicht die der FASTA, sondern
+   nach Laenge aufsteigend. Ueber "ids" bleibt die Zuordnung
+   trotzdem eindeutig.
 
-2. Der Zieltensor wird mit torch.empty vorbelegt und batchweise befuellt,
-   statt eine Liste zu sammeln und am Ende zu stacken. torch.stack haette
-   waehrend des Stapelns beide Kopien gleichzeitig im Speicher.
+2. Der Zieltensor wird mit torch.empty vorbelegt und
+batchweise befuellt,
+   statt eine Liste zu sammeln und am Ende zu stacken. torch.stack
+   haette waehrend des Stapelns beide Kopien gleichzeitig im Speicher.
 
 Parameter (aus Config): esm_model_name, embed_dim, pep_max_len
 Batchgroesse B: beeinflusst nur Tempo und Speicher, nicht das Ergebnis.
@@ -40,14 +44,15 @@ Gemessen auf einem M2 Air (16 GB, MPS) mit B = 16:
     8M   (D=320)   31 s     ->  1,2 GB fuer alle drei Splits
     650M (D=1280)  9 min 31 s -> 4,7 GB fuer alle drei Splits
 
-Erwartete Groessen: train 15507, val 1939, test 1938 (Summe 19384 = FASTA).
-Stimmen alle drei, ist die ID-Zuordnung ueber alle Splits intakt.
-
+Erwartete Groessen: train 15507, val 1939, test 1938 (Summe 19384
+= FASTA). Stimmen alle drei, ist die ID-Zuordnung ueber alle
+Splits intakt.
 """
 
-# %% ==0 Importe==
-# Extern:
 
+# === 0 Importe ===
+
+# Extern:
 import pandas as pd
 import torch
 from tqdm.auto import tqdm
@@ -63,14 +68,24 @@ cfg_650m = Config(esm_model_name="esm2_t33_650M_UR50D", embed_dim=1280)
 CACHE_DIR.mkdir(parents=True, exist_ok=True) # Noch nicht angelegt
 
 
-# %% ==1 Pfade==
+# === 1 Pfade ===
+
 TRACKED_DIR = PROJECT_ROOT / "wrath_of_god" / "data_tracked"
 SPLIT_PATH  = TRACKED_DIR / "split_t075.csv"
 FASTA_PATH = DATA_DIR / "all19K_unclustered.faa"
 
-# %%==2 Embedding-Schleife==
+
+# === 2 Embedding-Schleife ===
+
 cfg = cfg_650m
-df_split = pd.read_csv(filepath_or_buffer= SPLIT_PATH, sep= ",", names= ["ID", "Cluster", "Split"], header = 0)
+df_split = pd.read_csv(
+    filepath_or_buffer= SPLIT_PATH,
+    sep= ",",
+    names= [
+        "ID",
+        "Cluster",
+        "Split"],
+         header = 0)
 df_split = df_split[["ID", "Split"]].copy()
 ids, seqs = read_fasta(FASTA_PATH)
 df_AMPs = pd.DataFrame({"ID": ids, "Sequenz": seqs})
@@ -89,20 +104,30 @@ for split in splits:
     df_amp_s = df_AMPs[df_AMPs["ID"].isin(df_splitting["ID"])].copy()
     # Sortieren
     df_s = df_amp_s.assign(laenge = df_amp_s["Sequenz"].str.len())
-    df_sorted = df_s.sort_values("laenge", kind= "stable").reset_index(drop= True)
-    # Sortierte Größen:
+    df_sorted = df_s.sort_values(
+    "laenge",
+    kind= "stable").reset_index(
+        drop= True)
+    # Sortierte Groessen:
     seqs_sorted = df_sorted["Sequenz"].to_list()
     ids_sorted = df_sorted["ID"].to_list()
     lengths_sorted = df_sorted["laenge"].to_list()
-    B = 16 #Batchgröße
-    start_positionen = list(range(0, len(seqs_sorted), B)) #Sortieren führt dazu, dass Sequenzen gleicher Länge zusammenkommen (encode dimension für alle Embeddings abhängig von längster Sequenz)
+    B = 16 #Batchgroesse
+    # Sortieren fuehrt dazu, dass Sequenzen gleicher Laenge
+    # zusammenkommen (encode dimension fuer alle Embeddings abhaengig
+    # von laengster Sequenz)
     batches = [seqs_sorted[i:i+B] for i in start_positionen]
+    start_positionen = list(range(0, len(seqs_sorted), B))
 
     # Batchschleife:
     N = len(seqs_sorted)
 
     emb_lengths = []
-    emb_all = torch.empty(N, cfg.pep_max_len, cfg.embed_dim, dtype = torch.float32)
+    emb_all = torch.empty(
+    N,
+    cfg.pep_max_len,
+    cfg.embed_dim,
+     dtype = torch.float32)
     pos = 0
     for b in tqdm(batches, desc=split): 
         EMBs, len_s = wrapper.encode(b) # Shape (B,L_max, D)
@@ -113,7 +138,7 @@ for split in splits:
     print(f"Anzahl von {split}-Set ist {N}")
 
     #Guardians
-    assert pos == N, f"{pos} statt {N} Zeilen gefüllt"
+    assert pos == N, f"{pos} statt {N} Zeilen gefuellt"
     assert emb_lengths == lengths_sorted, "Reihenfolge verrutscht"
 
     #Speichern

@@ -1,4 +1,4 @@
-"""apex_net.py -- portierter APEX-Inferenzpfad.
+"""apex_net: portierter APEX-Inferenzpfad.
 
 Quelle: APEX (Wan, Torres, de la Fuente-Nunez et al.)
         https://gitlab.com/machine-biology-group-public/apex-pathogen
@@ -6,10 +6,10 @@ Quelle: APEX (Wan, Torres, de la Fuente-Nunez et al.)
 Lizenz: MIT, Copyright (c) 2025 F W
         Volltext: external/apex-pathogen/LICENSE
 
-Portiert aus APEX_models.py und utils.py, damit APEX unter torch >= 2.6 in
-DIESER Umgebung laeuft statt in einem eigenen Env mit torch 1.11.
+Portiert aus APEX_models.py und utils.py, damit APEX unter torch >= 2.6
+in DIESER Umgebung laeuft statt in einem eigenen Env mit torch 1.11.
 
-UNVERAENDERT -- jede Aenderung hier bricht die numerische Aequivalenz zur
+UNVERAENDERT: jede Aenderung hier bricht die numerische Aequivalenz zur
 publizierten Version und damit die Vergleichbarkeit mit Torres et al.:
     * die forward-Mathematik
     * Vokabular, Start/End-Marker und Padding-Schema aus onehot_encoding
@@ -17,11 +17,16 @@ publizierten Version und damit die Vergleichbarkeit mit Torres et al.:
     * das ARITHMETISCHE Mittel ueber die 8 Ensemble-Modelle im MIC-Raum
 
 BEWUSST GEAENDERT:
-    * unbekannte Zeichen werfen einen Fehler statt still zu Padding zu werden
-    * Hyperparameter werden aus dem state_dict abgeleitet, nicht aus Dateinamen
-    * Typannotationen; der ungenutzte Variable-Import ist entfallen
+    * unbekannte Zeichen werfen einen Fehler statt still zu Padding zu
+    werden * Hyperparameter werden aus dem state_dict abgeleitet, nicht
+    aus Dateinamen * Typannotationen; der ungenutzte Variable-Import
+    ist entfallen
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import re
@@ -33,9 +38,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# ---------------------------------------------------------------------------
-# Vokabular und Kodierung  (aus utils.make_vocab / utils.onehot_encoding)
-# ---------------------------------------------------------------------------
+
+# === 1 Vokabular und Kodierung ===
 
 APEX_AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"   # Reihenfolge wie im Original!
 APEX_VOCAB: dict[str, int] = {"0": 0, "1": 1, "2": 2}   # pad, start, end
@@ -50,7 +54,8 @@ MIC_INACTIVE = 1.0e6                    # Saettigungswert: ReLU klemmt auf 0
 def encode_sequences(
     sequences: Sequence[str], max_len: int = APEX_MAX_LEN
 ) -> np.ndarray:
-    """Peptide -> Indexmatrix (len(sequences), max_len), rechts mit 0 gepaddet.
+    """Peptide -> Indexmatrix (len(sequences), max_len), rechts mit
+    0 gepaddet.
 
     Info:
     Das APEX-Vokabular hat eine EIGENE Reihenfolge und ist nicht
@@ -60,10 +65,13 @@ def encode_sequences(
     erlaubt = set(APEX_AMINO_ACIDS)
     for i, seq in enumerate(sequences):
         seq = seq.upper()
-        unbekannt = set(seq) - erlaubt #Aus jeder Sequenz wird ein Set aus einzigartigen AS erstellt und mit dem Erlaubten set verglichen
+        # Aus jeder Sequenz wird ein Set aus einzigartigen AS erstellt und mit
+        # dem Erlaubten set verglichen
+        unbekannt = set(seq) - erlaubt
         if unbekannt:
             raise ValueError(
-                f"Sequenz {i}: Zeichen {sorted(unbekannt)} nicht im APEX-Vokabular. "
+                f"Sequenz {i}: Zeichen {sorted(unbekannt)} nicht im "
+                f"APEX-Vokabular. "
                 "(Das Original haette sie still zu Padding gemacht.)"
             )
         a_seq = "1" + seq[: max_len - 2] + "2"
@@ -72,18 +80,18 @@ def encode_sequences(
     return X
 
 
-# ---------------------------------------------------------------------------
-# Architektur  (aus APEX_models.py -- Attributnamen muessen exakt bleiben,
-# sonst passt das state_dict nicht)
-# ---------------------------------------------------------------------------
+# === 2 Architektur ===
 
 class PeptideEmbeddings(nn.Module):
-    """Eingefrorene AAindex-Embeddings. Gewichte kommen aus dem state_dict."""
+    """Eingefrorene AAindex-Embeddings. Gewichte kommen aus
+    dem state_dict.
+    """
 
     def __init__(self, vocab_size: int, emb_size: int) -> None:
         super().__init__()
         self.aa_embedding = nn.Embedding(vocab_size, emb_size, padding_idx=0)
-        self.aa_embedding.weight.requires_grad_(False)   # Original: freeze=True
+        self.aa_embedding.weight.requires_grad_(
+            False)   # Original: freeze=True
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.aa_embedding(x)
@@ -92,7 +100,8 @@ class PeptideEmbeddings(nn.Module):
 class ApexNet(nn.Module):
     """APEX-Basislerner: Embedding -> biGRU -> Attention -> FC-Stapel.
 
-    Klassenname frei waehlbar (steht nicht im state_dict), Attributnamen nicht.
+    Klassenname frei waehlbar (steht nicht im state_dict),
+    Attributnamen nicht.
     """
 
     def __init__(
@@ -122,7 +131,8 @@ class ApexNet(nn.Module):
 
         self.fc0 = nn.Linear(dim_h * 2, dim_h)
 
-        # Regressionskopf (MIC je Pathogen) -- der, den APEX_predict.py nutzt
+        # Regressionskopf (MIC je Pathogen), der, den
+        # APEX_predict.py nutzt
         self.fc1 = nn.Linear(dim_h, dim_latent)
         self.fc2 = nn.Linear(dim_latent, dim_latent // 2)
         self.fc3 = nn.Linear(dim_latent // 2, dim_latent // 4)
@@ -134,7 +144,7 @@ class ApexNet(nn.Module):
         self.dp2 = nn.Dropout(0.1)
         self.dp3 = nn.Dropout(0.1)
 
-        # Klassifikationskopf -- ungenutzt, aber im state_dict enthalten.
+        # Klassifikationskopf: ungenutzt, aber im state_dict enthalten.
         # Weglassen wuerde load_state_dict(strict=True) brechen.
         self.fc1_ = nn.Linear(dim_h, dim_latent)
         self.fc2_ = nn.Linear(dim_latent, dim_latent // 2)
@@ -147,7 +157,7 @@ class ApexNet(nn.Module):
         self.dp2_ = nn.Dropout(0.1)
         self.dp3_ = nn.Dropout(0.1)
 
-    # --- ab hier: unveraendert aus dem Original ---------------------------
+    # --- ab hier: unveraendert aus dem Original ---
     def _trunk(self, x: torch.Tensor) -> torch.Tensor:
         x = self.peptideEmb(x)
         out, _h = self.rnn(x)
@@ -172,11 +182,12 @@ class ApexNet(nn.Module):
         out = self.dp2_(F.relu(self.ln2_(self.fc2_(out))))
         out = self.dp3_(F.relu(self.ln3_(self.fc3_(out))))
         return self.fc4_(out)
-    # ----------------------------------------------------------------------
 
     @classmethod
     def from_state_dict(cls, sd: dict[str, torch.Tensor]) -> "ApexNet":
-        """Baut das Netz aus den Shapes des state_dict -- keine Dateinamen noetig."""
+        """Baut das Netz aus den Shapes des state_dict -- keine
+        Dateinamen noetig.
+        """
         vocab_size, emb_size = sd["peptideEmb.aa_embedding.weight"].shape
         modell = cls(
             emb_size=emb_size,
@@ -193,18 +204,19 @@ class ApexNet(nn.Module):
         return modell
 
 
-# ---------------------------------------------------------------------------
-# Gewichte: einmalig exportieren, danach portabel laden
-# ---------------------------------------------------------------------------
+# === 3 Gewichte ===
 
+#einmalig exportieren, danach portabel laden
 def export_state_dicts(repo_path: Path, out_path: Path) -> Path:
-    """EINMALIG ausfuehren: gepickelte Originalmodelle -> portables Bundle.
+    """EINMALIG ausfuehren: gepickelte Originalmodelle ->
+    portables Bundle.
 
     Danach wird das APEX-Repo zum Rechnen nicht mehr gebraucht, nur noch
     fuer den Aequivalenztest.
 
-    Achtung: weights_only=False entpickelt und fuehrt dabei Code aus. Das ist
-    hier vertretbar (MIT, benannte Quelle, Code gelesen) -- aber bewusst.
+    Achtung: weights_only=False entpickelt und fuehrt dabei Code aus.
+    Das ist hier vertretbar (MIT, benannte Quelle, Code gelesen) --
+    aber bewusst.
     """
     import sys
 
@@ -216,7 +228,8 @@ def export_state_dicts(repo_path: Path, out_path: Path) -> Path:
 
     # Das APEX-Repo hat ein utils.py im Wurzelverzeichnis.  Nur so lange
     # drin, wie das Entpickeln es braucht.
-    sys.path.insert(0, str(repo_path))          # AMP_model muss importierbar sein
+    # AMP_model muss importierbar sein
+    sys.path.insert(0, str(repo_path))
     try:
         bundle = []
         for p in pfade:
@@ -239,7 +252,8 @@ def export_state_dicts(repo_path: Path, out_path: Path) -> Path:
     return out_path
 
 
-def load_apex_ensemble(bundle_path: Path, device: str = "cpu") -> list[ApexNet]:
+def load_apex_ensemble(bundle_path: Path,
+                       device: str = "cpu") -> list[ApexNet]:
     """Laedt das Bundle -- ohne Entpickeln, also mit weights_only=True."""
     bundle = torch.load(bundle_path, map_location="cpu", weights_only=True)
     modelle = []
@@ -251,10 +265,9 @@ def load_apex_ensemble(bundle_path: Path, device: str = "cpu") -> list[ApexNet]:
     return modelle
 
 
-# ---------------------------------------------------------------------------
-# Inferenz  (Nachbearbeitung unveraendert aus APEX_predict.py)
-# ---------------------------------------------------------------------------
+# === 4 Inferenz ===
 
+# (Nachbearbeitung unveraendert aus APEX_predict.py)
 @torch.no_grad()
 def predict_mic(
     models: Sequence[ApexNet],

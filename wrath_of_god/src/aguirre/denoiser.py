@@ -1,42 +1,36 @@
-"""Abschnitt 5 -- Das Netz.
+"""Abschnitt 5: Das Netz.
 
-Weiss NICHTS ueber Diffusion. Bekommt ein verrauschtes Embedding und einen
-Zeitschritt, gibt eine Vorhersage zurueck. Fertig.
+Weiss nichts ueber Diffusion: bekommt ein verrauschtes Embedding und
+einen Zeitschritt, gibt eine Vorhersage zurueck.
 
     forward(x, t, padding_mask) -> (B, L, D)
         x             (B, L, D)  verrauschtes Embedding
         t             (B,)       long, Zeitschritt pro Batch-Element
         padding_mask  (B, L)     bool, True = Padding
 
-Aufbau nach Torres:
-    1. Zeit-Embedding: SinusoidalPosEmb -> MLP -> (B, L, 2D) oder bei "global" (B, 1, 2D),
-       in scale und shift gesplittet  -->  x = x * (scale + 1) + shift
-       (FiLM-Konditionierung: das Netz erfaehrt ueber eine affine
-       Transformation, wie verrauscht sein Input ist)
-    2. Padding-Position auf 0 setzen
-    3. Eingangs-MLP
-    4. Vortrainierte ESM-2-Attention-Layer, Gewichte als Initialisierung
-       uebernommen und mittrainiert
-    5. Residual-Verbindung + LayerNorm
-    6. Ausgangs-MLP
+Reihenfolge: FiLM aus dem Zeitschritt, Padding nullen, Eingangs-MLP,
+vortrainierte ESM-2-Layer (Gewichte als Initialisierung mittrainiert),
+Residual + LayerNorm, Ausgangs-MLP.
 
-Shape-Falle: die ESM-Layer erwarten (L, B, D), nicht (B, L, D).
-Torres transponiert vor der Schleife und danach zurueck.
-Die padding_mask bleibt dabei (B, L), da ESM dies so erwartet.
-
-Eigene Keyword-Only-Argumente (`*,` in der Signatur) verwenden -- im Original
-rutscht in ddim_sample ein Argument positionell in den falschen Slot.
-
-Rausgelassen wurden:
-'classes'                          -> Wird nie aufgerufen
-'self_condition', 'x_self_cond'    -> In generate.py auf "False" gesetzt
-'if exists(t)'                     -> Unnoetiger Check, da es hinter t = self.time_mlp(t) steht und somit immer "True" ist
-'layer_idx', 'attn'                -> Schleifenvariable wird nie gelesen
-'r = x.clone()'                    -> Clonen unnoetig, da x neu zugewiesen wird (keine In-place Operation dazwischen)
-'device = x.device'                -> Wird nie aufgerufen
-'time_dim = embed_dim'             -> Von Torres veraendert (urspruenglich = embed_dim * 4), dadurch nun unnoetig
+Abweichung zu Torres (gegen Denoise_Transformer in ampdiffusion.py):
+    + time_cond="global": ein scale/shift-Paar statt eines je Position
+    + Shape-Pruefung in forward, dim-Pruefung in SinusoidalPosEmb
+    + esm_layers ist Pflicht statt Default None
+    + Keyword-only (*,): in Torres' ddim_sample rutscht self_cond
+      positionell in den Slot design_len von model_predictions
+    - classes, self_condition, x_self_cond: nie benutzt bzw. in
+      generate.py auf False gesetzt
+    - if exists(t): steht hinter t = self.time_mlp(t), also immer True
+    - layer_idx, attn: Schleifenvariablen werden nie gelesen
+    - r = x.clone(): kein In-place zwischen Zuweisung und Nutzung
+    - device = x.device: nie benutzt
+    - time_dim: bei Torres schon = embed_dim, damit ueberfluessig
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 import math
 import copy
 
@@ -44,34 +38,35 @@ import torch
 import torch.nn as nn
 
 from esm.modules import ESM1bLayerNorm
+
+# Aus Projekt:
 from aguirre.config import Config
 
 
+# === 1 Das Netz ===
+
 class SinusoidalPosEmb(nn.Module):
     """Zeitschritt t -> (B, dim) Fourier-Features.
-    
-    Der Skalar t wird auf dim/2 Frequenzen abgebildet und als sin/cos-Paar ausgegeben.
-    Ohne das bekaeme das MLP eine einzelne Zahl zwischen 0 und T und
-    muesste die Aufloesung selbst lernen.
+
+    Der Skalar t wird auf dim/2 Frequenzen abgebildet und als
+    sin/cos-Paar ausgegeben. Ohne das bekaeme das MLP eine einzelne Zahl
+    zwischen 0 und T und muesste die Aufloesung selbst lernen.
 
     Args:
-        dim: Ausgabedimension, muss gerade sein (haelftig sin, haelftig cos).
+        dim: Ausgabedimension, muss gerade sein (1/2 sinus,
+        1/2 cosinus).
     """
 
     def __init__(self, dim: int):
         super().__init__()
+        # Volle dim noetig, sonst faellt die halbe Dimension weg.
         if dim % 2 != 0:
-            raise ValueError(f"dim muss gerade sein, ist {dim}")    #Pruefung, ob volle dim übergeben wird -> halbe dim faellt sonst weg
+            raise ValueError(f"dim muss gerade sein, ist {dim}")
         self.dim = dim
 
     def forward(self, t: torch.Tensor):
-        """
-        Args:
-            t: (B,) long, Zeitschritt pro Batch-Element.
-
-        Returns:
-            (B, dim) float.
-        """
+        """(B,) long Zeitschritt -> (B, dim) float."""
+        
         half_dim = self.dim // 2
         freq = math.log(10000) / (half_dim - 1)
         freq = torch.exp(torch.arange(half_dim, device=t.device) * -freq)
@@ -80,17 +75,18 @@ class SinusoidalPosEmb(nn.Module):
 
 
 class DenoiseTransformer(nn.Module):
-    """Schaetzt x_0 (bzw. eps) aus x_t und t.
-    
-    Bekommt einfache Werte, kein Config-Objekt.
-    Erst bei def build_denoiser(cfg, esm_modell) werden die Werte aus der Config uebergeben.
+    """Schaetzt x_0 (bzw. eps oder v) aus x_t und t.
+
+    Nimmt einfache Werte, kein Config-Objekt, build_denoiser() reicht
+    die Config-Felder herein.
 
     Args:
         embed_dim: D. ESM2-8M: 320, ESM2-650M: 1280.
         pep_max_len: L, Sequenzlaenge in Residuen (CLS/EOS sind ab).
         esm_layers: nn.ModuleList vortrainierter ESM-2-TransformerLayer.
-            PFLICHT und trainierbar -- siehe trainable_esm_layers().
-        time_cond: "per_position" (Torres) oder "global". Siehe time_mlp.
+            Pflicht und trainierbar (siehe trainable_esm_layers()).
+        time_cond: "per_position" (Torres) oder "global",
+        siehe time_mlp.
     """
 
     def __init__(
@@ -104,7 +100,9 @@ class DenoiseTransformer(nn.Module):
         super().__init__()
 
         if time_cond not in {"per_position", "global"}:
-            raise ValueError(f"unbekanntes time_cond {time_cond}, erlaubt 'per_position' und 'global'")
+            raise ValueError(
+                f"unbekanntes time_cond {time_cond}, erlaubt 'per_position' "
+                f"und 'global'")
         if esm_layers is None or len(esm_layers) == 0:
             raise ValueError("esm_layers fehlen! Denoiser wird zum reinen MLP")
 
@@ -112,13 +110,12 @@ class DenoiseTransformer(nn.Module):
         self.pep_max_len = pep_max_len
         self.time_cond = time_cond
 
-        # Torres gibt JEDER Position ihr eigenes scale/shift-Paar. Die letzte
+        # Torres gibt jeder Position ihr eigenes scale/shift-Paar. Die letzte
         # Linear-Schicht hat dadurch embed_dim * (embed_dim * L * 2) Gewichte:
-        #   ESM2-8M,   D= 320, L=42  ->   8.6 Mio  (94 % des eigenen Netzes)
-        #   ESM2-650M, D=1280, L=50  -> 164.0 Mio  (mit Adam ca. 2.6 GB VRAM)
-        # "global" gibt stattdessen EIN scale/shift-Paar aus und broadcastet
-        # es ueber L -- die uebliche FiLM-Form, bei D=1280 nur 3.3 Mio.
-        # Default erstmal Torres, aber vllt global interessant?
+        #   ESM2-8M,   D= 320, L=42  ->   8,6 Mio (94 % des eigenen Netzes)
+        #   ESM2-650M, D=1280, L=50  -> 164,0 Mio (mit Adam ca. 2,6 GB VRAM)
+        # "global" gibt stattdessen nur ein Paar aus und broadcastet es ueber L,
+        # die uebliche FiLM-Form, bei D=1280 nur 3,3 Mio.
         if time_cond == "per_position":
             time_out = embed_dim * pep_max_len * 2
         else:
@@ -156,77 +153,95 @@ class DenoiseTransformer(nn.Module):
             *,
             padding_mask: torch.Tensor
     ):
-         """Ein Entrausch-Schritt.
+        """Ein Entrausch-Schritt.
 
-         Args:
-            x: (B, L, D) verrauschtes Embedding.
-            t: (B,) Zeitschritt pro Batch-Element.
-            padding_mask: (B, L) bool, True = Padding. Keyword-only und Pflicht
-            im Original rutscht in ddim_sample ein Argument positionell in den falschen Slot
-            (model_predictions wird dort mit self_cond an der Stelle von design_len gerufen).
-            Wenn padding_mask = None wird nichts maskiert.
+        Args:
+            x: (B, L, D) verrauschtes Embedding. t: (B,) Zeitschritt pro
+            Batch-Element. padding_mask: (B, L) bool, True = Padding.
+            Keyword-only und ohne
+                Default; explizit None maskiert nichts.
 
         Returns:
-            (B, L, D) Vorhersage, je nach objective aus noiser: x_0, eps oder v.
+            (B, L, D) Vorhersage, je nach objective aus diffusion.py:
+            x_0, eps oder v.
         """
 
-         B, L, D = x.shape
-         if L != self.pep_max_len or D != self.embed_dim:
-             raise ValueError(
-                 f"x hat shape {x.shape}, erwartet (B, {self.pep_max_len}, {self.embed_dim}). "
-                 f"Check, ob die cfg.pep_max_len und cfg.embed_dim zu den ESMWrapper Embeddings passen?"
-             )
-         if padding_mask is not None and (padding_mask.shape) !=(B, L):
-             raise ValueError(
-                 f"padding_mask hat Shape {padding_mask.shape}, erwartet {(B, L)}."
-             )
+        B, L, D = x.shape
+        if L != self.pep_max_len or D != self.embed_dim:
+            raise ValueError(
+                f"x hat shape {x.shape}, erwartet (B, {self.pep_max_len}, "
+                f"{self.embed_dim}). "
+                f"Check, ob die cfg.pep_max_len und cfg.embed_dim zu den "
+                f"ESMWrapper Embeddings passen?"
+            )
+        if padding_mask is not None and (padding_mask.shape) !=(B, L):
+            raise ValueError(
+                f"padding_mask hat Shape {padding_mask.shape}, erwartet "
+                f"{(B, L)}."
+            )
 
         #FiLM: scale und shift aus dem Zeitschritt 
-         emb = self.time_mlp(t)                                            #(B, 2DL) oder (B, 2D)
-         if self.time_cond == "per_position":
-             emb = emb.reshape(B, self.pep_max_len, 2 * self.embed_dim)    #(B, L, 2D)
-         elif self.time_cond == "global":
-             emb = emb.reshape(B, 1, 2 * self.embed_dim)                   #(B, 1, 2D) 
-         else:
-             raise ValueError(
-                 f"Eingegebene time_cond unbekannt {self.time_cond}, zulaessig 'per_position' und 'global'"
-             )     
-         scale, shift = emb.chunk(2, dim=-1)                               #(B, L|1, D)  
-         x = x * (scale + 1.0) + shift                                     #(B, L, D)
+        #(B, 2DL) oder (B, 2D)
+        emb = self.time_mlp(t)
+        if self.time_cond == "per_position":
+            emb = emb.reshape(B, self.pep_max_len, 2 * self.embed_dim)    #(B, L, 2D)
+        elif self.time_cond == "global":
+            emb = emb.reshape(
+    B, 1, 2 * self.embed_dim)                   #(B, 1, 2D) 
+        else:
+            raise ValueError(
+                f"Eingegebene time_cond unbekannt {self.time_cond}, zulaessig "
+                f"'per_position' und 'global'"
+            )     
+        #(B, L|1, D)
+        scale, shift = emb.chunk(2, dim=-1)
+        #(B, L, D)
+        x = x * (scale + 1.0) + shift
 
-        #Padding nullen -> Noetig weil shift auf Padding-Position addiert wird und q_sample dort ohnehin schon Rauschen hinterlässt
-         if padding_mask is not None:
-             x = x.masked_fill(padding_mask.unsqueeze(-1), 0.0)            #(B, L, D)
+        # Padding nullen: shift wird auch auf Padding-Positionen addiert
+        # und q_sample hinterlaesst dort ohnehin Rauschen.
+        if padding_mask is not None:
+            x = x.masked_fill(padding_mask.unsqueeze(-1),
+                              0.0)            #(B, L, D)
 
-        #In ESM-Konvention (L, B, D) umwandeln
-         x = x.transpose(0, 1)                                             #(L, B, D)
-         r = x
-         x = self.mlp(x)                                                   #(L, B, D)
+        #In ESM-Konvention (L, B, D) umwandeln padding_mask bleibt (B,L)
+        #(L, B, D)
+        x = x.transpose(0, 1)
+        r = x
+        #(L, B, D)
+        x = self.mlp(x)
 
-        #Attention. padding_mask bleibt (B, L) so wie ESM diese braucht
-         for layer in self.esm_layers:
-             x, _ = layer(x, self_attn_padding_mask=padding_mask)          #(L, B, D)
+        #Attention.
+        for layer in self.esm_layers:
+            x, _ = layer(
+    x, self_attn_padding_mask=padding_mask)          #(L, B, D)
 
         #Residual + LayerNorm
-         x = x + r                                                         #(L, B, D)
-         x = self.emb_layer_norm_after(x)                                  #(L, B, D)
+        #(L, B, D)
+        x = x + r
+        x = self.emb_layer_norm_after(
+            x)                                  #(L, B, D)
 
         #Zurueck in urspruengliches shape (B, L, D)
-         x = x.transpose(0, 1)                                             #(B, L, D)
-         return self.out_mlp(x)                                            #(B, L, D)
+        #(B, L, D)
+        x = x.transpose(0, 1)
+        #(B, L, D)
+        return self.out_mlp(x)
 
+
+# === 2 Aufbau ===
 
 def trainable_esm_layers(esm_model, n_layers: int = None):
-    """Eigene, trainierbare Kopie der ESM-2-Attention-Layer.
-    Der ESMWrapper setzt requires_grad_(False) auf sein ESM-Modell -> Modell ist eingefroren!
-    Wuerde man diese layers direkt hereinreichen, waere der halbe Denoiser eingefroren (ohne Fehlermeldung!) 
-    der Loss wuerde kaum sinken, deshalb hier eine deepcopy mit requires_grad_(True)
+    """Eigene, trainierbare deepcopy der ESM-2-Attention-Layer.
 
-    Die Kopie ist Wichtig, da Encoder und Denoiser sich nicht dieselben Gewichte teilen sollen.
-    Der Encoder muss eingefroren bleiben, sonst verschiebt sich waehrend des Trainings der Raum, in den diffundiert wird.
+    Der ESMWrapper setzt requires_grad_(False) auf sein Modell. Direkt
+    hereingereicht waere der halbe Denoiser eingefroren, ohne
+    Fehlermeldung, der Loss saenke nur kaum. Die Kopie trennt ausserdem
+    die Gewichte: der Encoder muss eingefroren bleiben, sonst verschiebt
+    sich waehrend des Trainings der Raum, in den diffundiert wird.
 
     Args:
-        esm_model: geladenes ESM-2-Modell
+        esm_model: geladenes ESM-2-Modell.
         n_layers: nur die ersten n Layer uebernehmen. None = alle.
 
     Returns:
@@ -237,7 +252,8 @@ def trainable_esm_layers(esm_model, n_layers: int = None):
 
     if n_layers is not None:
         if not 0 < n_layers <= len(layers):
-            raise ValueError(f"n_esm_layers={n_layers}, Modell hat {len(layers)} Layer.")
+            raise ValueError(
+                f"n_esm_layers={n_layers}, Modell hat {len(layers)} Layer.")
         layers = layers[:n_layers]
 
     layers = nn.ModuleList(copy.deepcopy(layers))
@@ -246,14 +262,14 @@ def trainable_esm_layers(esm_model, n_layers: int = None):
 
 
 def build_denoiser(cfg: Config, esm_model):
-    """Denoiser aus der Config bauen.
+    """Baut den DenoiseTransformer aus der Config.
 
-    Nutzt das bereits geladene ESM des Wrappers, statt es ein zweites Mal zu laden
-    -> Spart Rechenzeit.
+    Nutzt das bereits geladene ESM des Wrappers, statt es ein zweites
+    Mal zu laden.
 
     Args:
-        cfg: Config. Gelesen werden embed_dim, pep_max_len, n_esm_layers, time_cond.
-        esm_model: geladenes ESM2-Modell aus config.
+        cfg: gelesen werden embed_dim, pep_max_len, n_esm_layers,
+        time_cond. esm_model: geladenes ESM-2-Modell aus dem ESMWrapper.
 
     Returns:
         DenoiseTransformer, bereit fuer DiffusionProcess(denoiser, cfg).

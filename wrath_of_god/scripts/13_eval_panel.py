@@ -1,18 +1,19 @@
 #!/usr/bin/env python
+"""VERALTET (Stand 2026-12-02) — NICHT MEHR AUSFUeHREN.
 
-"""VERALTET (Stand 2026-12-02) — NICHT MEHR AUSFÜHREN.
+Stand vom 26.11., laeuft so nicht mehr durch:
 
-Stand vom 26.11., läuft so nicht mehr durch:
-
-- `AniaScorer` wird importiert, aber `panel/precomputed.py` existiert nicht
-  (Import in `panel/__init__.py` auskommentiert) → ImportError beim Start.
+- `AniaScorer` wird importiert, aber `panel/precomputed.py`
+existiert nicht
+  (Import in `panel/__init__.py` auskommentiert) → ImportError
+  beim Start.
 - Setnamen passen nicht zu `report.py`: hier `real_amps_test`, dort
   `DECKE = "test_amps"` → `build_report` bricht mit "Pflicht-Baselines
   fehlen" ab. Renaming erst, wenn David `report.py` fertig hat.
-- Die Böden stehen hier als TODO auskommentiert. Sie liegen inzwischen
+- Die Boeden stehen hier als TODO auskommentiert. Sie liegen inzwischen
   fertig unter `splits/`: `random_len` und `uniprot_lower`. Ein
-  `shuffled`-Set gibt es bewusst nicht — `BOEDEN` in `report.py` führt es
-  noch, das muss dort raus.
+  `shuffled`-Set gibt es bewusst nicht — `BOEDEN` in `report.py` fuehrt
+  es noch, das muss dort raus.
 - Rechnen und Auswerten stecken in einer Datei. Abschnitt 10 der Spec
   verlangt, dass alle Tabellen und Plots aus einer gespeicherten
   `scores.parquet` entstehen — die schreibt dieses Skript nicht.
@@ -23,28 +24,20 @@ Projektdoku `claude/eval_lauf_final_checkliste.md`.
 Die Datei bleibt als Referenz liegen: die Scorer-Zusammenstellung in
 Abschnitt 2 und die Kommentare zu den Torres-Fallen gelten weiter.
 
-Ursprüngliche Beschreibung
---------------------------
+Urspruengliche Beschreibung:
 Panel-Run (Branch A): Modellbewertung von Aguirre Small, Big und Torres.
 
-Bezugsgröße ist die ungefilterte Rohmenge — hier wird NICHTS gefiltert.
-Die Torres-Kaskade (MICFilter/SimilarityFilter/DiversityFilter) gehört in
-Branch B und läuft in einem eigenen Skript.
+Bezugsgroesse ist die ungefilterte Rohmenge — hier wird NICHTS
+gefiltert. Die Torres-Kaskade
+(MICFilter/SimilarityFilter/DiversityFilter) gehoert in Branch B und
+laeuft in einem eigenen Skript.
 
 Spezifikation: Projektdoku claude/eval_panel_spec.md
 
-Dateinamen-Falle: results/50k_samples/ampdiffusion_650M_50k.faa enthält die
-AGUIRRE-BIG-Sequenzen, nicht Torres. Torres' generierter 50k-Satz liegt als
-data_tracked/torres_cellbiomaterial.csv, mit ihren eigenen APEX-MICs und
-ppl-Werten (siehe Quercheck in Abschnitt 2).
-
-Schritte:
-0. Config anpassen (ESM-Scorer auf 150M!), Pfade
-1. Bewertungsmengen in SequenceSets, inklusive Decke und Böden
-2. Evaluation: bestehende Scorer + Panel-Scorer
-3. Vote-Aggregation
-4. Tabellen und Plots
-5. Laufmetadaten
+Dateinamen-Falle: results/50k_samples/ampdiffusion_650M_50k.faa enthaelt
+die AGUIRRE-BIG-Sequenzen, nicht Torres. Torres' generierter 50k-Satz
+liegt als data_tracked/torres_cellbiomaterial.csv, mit ihren eigenen
+APEX-MICs und ppl-Werten (siehe Quercheck in Abschnitt 2).
 """
 
 import json
@@ -94,9 +87,9 @@ RUN_PATH = RUNS_DIR / laufname
 RUN_PATH.mkdir(parents=True, exist_ok=False)
 cfg = Config()
 
-# Neutraler Checkpoint, weder Smalls (8M) noch Bigs (650M) Encoder. Sonst
-# würde Small von seinem eigenen Encoder bewertet und Big nicht — der
-# Vergleich Small gegen Big wäre systematisch verzerrt.
+# Neutraler Checkpoint, weder Smalls (8M) noch Bigs (650M) Encoder.
+# Sonst wuerde Small von seinem eigenen Encoder bewertet und Big nicht —
+# der Vergleich Small gegen Big waere systematisch verzerrt.
 cfg.esm_scorer_model_name = "esm2_t30_150M_UR50D"
 cfg.esm_scorer_embed_dim = 640
 
@@ -105,53 +98,61 @@ SMALL_PATH = SAMPLES_DIR / "aguirre-small_50k.faa"
 BIG_PATH = SAMPLES_DIR / "ampdiffusion_650M_50k.faa"      # = Aguirre Big
 TORRES_PATH = TRACKED_DIR / "torres_cellbiomaterial.csv"  # = Torres 50k
 
-# Alle Bewertungsmengen kommen aus Skript 14. Dieses Skript baut keine mehr
-# selbst — sonst gäbe es zwei Konventionen im Repo und die Decke wäre je nach
-# Aufrufreihenfolge eine andere Menge.
+# Alle Bewertungsmengen kommen aus Skript 14. Dieses Skript baut keine
+# mehr selbst — sonst gaebe es zwei Konventionen im Repo und die Decke
+# waere je nach Aufrufreihenfolge eine andere Menge.
 TRAIN_FASTA = SPLIT_DIR / "real_amps_train.fasta"         # Referenz + Zeile
 DECKE_CSV = SPLIT_DIR / "real_amps_test.csv"              # die Decke
 TEST_TORRES_FASTA = SPLIT_DIR / "real_amps_test_torres.fasta"
 BEKANNT_FASTA = DB_EXTERN_DIR / "amps_bekannt.fasta"
 
-# TODO(paul): Böden erzeugen (Abschnitt in 14_eval_external_data.py)
+# TODO(paul): Boeden erzeugen (Abschnitt in 14_eval_external_data.py)
 UNIPROT_PATH = SAMPLES_DIR / "uniprot_nonamp.faa"
 RANDOM_PATH = SAMPLES_DIR / "random_len_matched.faa"
 SHUFFLED_PATH = SAMPLES_DIR / "shuffled_own.faa"
 
-# Die zwei Ähnlichkeitsreferenzen. Sie beantworten verschiedene Fragen:
-# max_ident_train fragt "memoriert?", max_ident_bekannt fragt "neu?".
-# Default von amp_referenz_fasta ist torres_train.fasta — damit wäre das
-# zweimal dieselbe Frage. Hier auf die vereinigte Datenbankmenge umstellen.
+# Die zwei Aehnlichkeitsreferenzen. Sie beantworten verschiedene
+# Fragen: max_ident_train fragt "memoriert?", max_ident_bekannt fragt
+# "neu?". Default von amp_referenz_fasta ist torres_train.fasta — damit
+# waere das zweimal dieselbe Frage. Hier auf die vereinigte
+# Datenbankmenge umstellen.
 cfg.train_referenz_fasta = TRAIN_FASTA
 cfg.amp_referenz_fasta = BEKANNT_FASTA
 
 ANIA_CSV = TRACKED_DIR / "ania_preds.csv"                 # TODO: Batch-Lauf
 
 #===1. Bewertungsmengen===
-fehlend = [q for q in (TRAIN_FASTA, DECKE_CSV, BEKANNT_FASTA) if not q.is_file()]
+fehlend = [
+    q for q in (
+        TRAIN_FASTA,
+        DECKE_CSV,
+         BEKANNT_FASTA) if not q.is_file()]
 if fehlend:
     raise FileNotFoundError(
         "Erst scripts/14_eval_external_data.py laufen lassen. Es fehlt: "
         + ", ".join(str(q) for q in fehlend))
 
-# Die Decke kommt als CSV, nicht als FASTA, wegen der Spalte `kanonisch`.
-# Bewertet wird nur, was aus den 20 proteinogenen Aminosäuren besteht: die
-# generierten Mengen sind zu 100 % kanonisch, die Decke ohne Filter zu rund
-# 80 %. Beides mit denselben Tools zu messen und als Vergleich auszugeben
-# wäre zweierlei Messung — und die Fehlerrichtung die ungünstige, weil
-# unplausible Werte auf der Decke sie nach unten ziehen und unser Modell
-# besser aussehen lassen. Die Datei bleibt vollständig, die Zahl der
-# Übersprungenen steht unten in den Laufmetadaten.
+# Die Decke kommt als CSV, nicht als FASTA, wegen der Spalte
+# `kanonisch`. Bewertet wird nur, was aus den 20 proteinogenen
+# Aminosaeuren besteht: die generierten Mengen sind zu 100 % kanonisch,
+# die Decke ohne Filter zu rund 80 %. Beides mit denselben Tools zu
+# messen und als Vergleich auszugeben waere zweierlei Messung — und die
+# Fehlerrichtung die unguenstige, weil unplausible Werte auf der Decke
+# sie nach unten ziehen und unser Modell besser aussehen lassen. Die
+# Datei bleibt vollstaendig, die Zahl der Uebersprungenen steht unten in
+# den Laufmetadaten.
 decke_alle = SequenceSet.from_csv(path=DECKE_CSV, name="Echte AMPs (Test)")
-decke = decke_alle.subset(decke_alle.data["kanonisch"], name="Echte AMPs (Test)")
+decke = decke_alle.subset(
+    decke_alle.data["kanonisch"],
+     name="Echte AMPs (Test)")
 n_uebersprungen = len(decke_alle.data) - len(decke.data)
 print(f"[decke] {len(decke.data)} von {len(decke_alle.data)} bewertet, "
-      f"{n_uebersprungen} nicht-kanonisch übersprungen")
+      f"{n_uebersprungen} nicht-kanonisch uebersprungen")
 
-# Torres' CSV bringt 20 eigene Spalten mit (ihre APEX-MICs, ihre ppl). Die
-# gehören nicht in unsere Score-Tabelle — sonst stehen zwei verschiedene
-# MIC-Quellen unter ähnlichen Namen nebeneinander. Nur die Sequenz laden,
-# der Quercheck gegen ihre Werte läuft getrennt.
+# Torres' CSV bringt 20 eigene Spalten mit (ihre APEX-MICs, ihre ppl).
+# Die gehoeren nicht in unsere Score-Tabelle — sonst stehen zwei
+# verschiedene MIC-Quellen unter aehnlichen Namen nebeneinander. Nur die
+# Sequenz laden, der Quercheck gegen ihre Werte laeuft getrennt.
 torres_roh = SequenceSet.from_csv(path=TORRES_PATH, name="Torres")
 torres = SequenceSet(name="Torres", data=torres_roh.data[["sequence"]].copy())
 
@@ -162,21 +163,21 @@ sets = {
     "real_amps_test": decke,
     "real_amps_train": SequenceSet.from_fasta(path=TRAIN_FASTA, name="Echte AMPs (Train)"),
     # Der reine Torres-Testsplit (1 938), gleiche Verteilung wie train. Nur
-    # nötig, wenn du zeigen willst, dass die erweiterte Decke sich anders
-    # verhält als Torres' eigene Testmenge. Kostet kaum etwas.
+    # noetig, wenn du zeigen willst, dass die erweiterte Decke sich anders
+    # verhaelt als Torres' eigene Testmenge. Kostet kaum etwas.
     # "real_amps_test_torres": SequenceSet.from_fasta(
     #     path=TEST_TORRES_FASTA, name="Echte AMPs (Test, nur Torres)"),
-    # TODO(paul): einkommentieren, sobald die Böden stehen.
+    # TODO(paul): einkommentieren, sobald die Boeden stehen.
     # "uniprot": SequenceSet.from_fasta(path=UNIPROT_PATH, name="UniProt Nicht-AMPs"),
-    # "random_len": SequenceSet.from_fasta(path=RANDOM_PATH, name="Zufall (längenangepasst)"),
+    # "random_len": SequenceSet.from_fasta(path=RANDOM_PATH, name="Zufall (laengenangepasst)"),
     # "shuffled": SequenceSet.from_fasta(path=SHUFFLED_PATH, name="Permutiert"),
 }
 
 #===2. Evaluation: bestehende + Panel-Scorer===
 # ident_bekannt bleibt aus baue_scorer und zeigt jetzt auf amps_bekannt.fasta
 # (in Abschnitt 0 gesetzt): DBAASP, DRAMP general, DRAMP patent und APD,
-# 41 791 Sequenzen. Ohne den Patentsatz wären es 26 853 und die Neuheit
-# systematisch überschätzt — die Patente decken 90 % Sequenzen ab, die in
+# 41 791 Sequenzen. Ohne den Patentsatz waeren es 26 853 und die Neuheit
+# systematisch ueberschaetzt — die Patente decken 90 % Sequenzen ab, die in
 # keiner der anderen drei Quellen stehen.
 basis = ["aa_entropy", "progen2", "esm2_pppl", "apex", "ident_bekannt"]
 scorers = baue_scorer(basis, cfg)
@@ -189,8 +190,9 @@ panel_scorers = [
     AntiBP3Scorer(),
     HemoPIScorer(),
     AniaScorer(csv_path=ANIA_CSV),
-    # Dekorator über ProGen2, nicht über ESM: der Quotient kürzt dort nur die
-    # kompositionelle Modellvorliebe, nicht die ordnungsbezogene.
+    # Dekorator ueber ProGen2, nicht ueber ESM: der Quotient
+    # kuerzt dort nur die kompositionelle Modellvorliebe, nicht
+    # die ordnungsbezogene.
     ShuffleScorer(
         inner=progen2,
         ppl_column="ppl_progen2",
@@ -209,10 +211,11 @@ Eval = Evaluator(
 )
 sets = {k: Eval.run(seqset=v) for k, v in sets.items()}
 
-# Quercheck APEX-Port: torres_roh enthält Torres' eigene average_MIC und ppl
-# für genau diese 50 000 Sequenzen. Unsere mic_apex gegen ihre average_MIC
-# validiert den portierten Inferenzpfad aus apex_net.py auf fremden Zahlen.
-# TODO(paul): eigener kleiner Plot, gehört nicht ins Panel.
+# Quercheck APEX-Port: torres_roh enthaelt Torres' eigene average_MIC
+# und ppl fuer genau diese 50 000 Sequenzen. Unsere mic_apex gegen
+# ihre average_MIC validiert den portierten Inferenzpfad aus
+# apex_net.py auf fremden Zahlen. TODO(paul): eigener kleiner Plot,
+# gehoert nicht ins Panel.
 
 #===3. Vote-Aggregation===
 regel = VoteRule(min_votes=2)   # Mehrheit; T2 berichtet alle drei Stufen

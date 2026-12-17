@@ -1,13 +1,14 @@
 #!/usr/bin/env python
-
-"""Vergleich von großem und kleinen Aguirremodell (Big: 821,5 M Params, Small 18,2 M Params)
-Schritte:
-0. Config anpassen
-1. Daten Sammeln, Aufbereiten und in SequenceSets übertragen
+"""12.1: Vorgaenger von 12_eval_3_small_vs_big_2.py, ohne Laufmetadaten.
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from datetime import datetime
 
+# Aus Projekt:
 from aguirre.config import Config, RESULTS_DIR, RUNS_DIR, CACHE_DIR
 from aguirre.evaluation import (
     SequenceSet,
@@ -20,7 +21,10 @@ from aguirre.evaluation import (
     compare,
 )
 
-#===0. Config anpassen, Pfade + Definitionen===
+
+# === 1 Evaluation ===
+
+# --- 1 Config anpassen, Pfade + Definitionen ---
 laufname = f"eval_3_small_vs_big_{datetime.now():%Y-%m-%d_%H%M}"
 RUN_PATH = RUNS_DIR / laufname
 RUN_PATH.mkdir(parents= True, exist_ok= False)
@@ -42,11 +46,11 @@ filters = [
     DiversityFilter.from_config(cfg_in= cfg)
 ]
 
-#===1. Daten in SequenceSets
+# --- 2. Daten in SequenceSets ---
 Small_set = SequenceSet.from_fasta(path= SMALL_PATH, name= "Aguirre Small")
 Big_set = SequenceSet.from_fasta(path= BIG_PATH, name= "Aguirre Big")
 
-#==2. Evaluation mit Evaluatorklasse==
+# --- 3. Evaluation mit Evaluatorklasse ---
 Eval = Evaluator(
     scorers= baue_scorer(scorer, cfg),
     cache_dir= CACHE_DIR / "scores",
@@ -55,14 +59,17 @@ Eval = Evaluator(
 Small_set_eval = Eval.run(seqset= Small_set)
 Big_set_eval = Eval.run(seqset= Big_set)
 
-#==3. Filter==
+# --- 4. Filter ---
+Small_set_eval_filtered, small_stufen = kaskade(
+    seqset= Small_set_eval, filters= filters)
+Big_set_eval_filtered, big_stufen = kaskade(
+    seqset= Big_set_eval, filters= filters)
 
-Small_set_eval_filtered, small_stufen = kaskade(seqset= Small_set_eval, filters= filters)
-Big_set_eval_filtered, big_stufen = kaskade(seqset= Big_set_eval, filters= filters)
-
-#==4. Vergleicher==
+# --- 5. Vergleicher ---
 gruppe1 = {"Aguirre Small": Small_set_eval, "Aguirre Big": Big_set_eval}
-gruppe2 = {"Aguirre Small (gefiltert)": Small_set_eval_filtered, "Aguirre Big (gefiltert)": Big_set_eval_filtered}
+gruppe2 = {
+    "Aguirre Small (gefiltert)": Small_set_eval_filtered,
+     "Aguirre Big (gefiltert)": Big_set_eval_filtered}
 
 vergleich_1 = compare(
     groups= gruppe1,
@@ -72,4 +79,5 @@ vergleich_2 = compare(
     groups= gruppe2,
     out_dir= RUN_PATH,
 )
-print(f"{len(vergleich_1) + len(vergleich_2)} Vergleiche geschrieben nach {RUN_PATH}")
+print(f"{len(vergleich_1) + len(vergleich_2)} Vergleiche geschrieben nach "
+      f"{RUN_PATH}")

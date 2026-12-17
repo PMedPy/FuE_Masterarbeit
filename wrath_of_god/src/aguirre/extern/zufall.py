@@ -1,4 +1,4 @@
-"""zufall.py -- der Nullmodell-Boden aus Zufallssequenzen.
+"""zufall: der Nullmodell-Boden aus Zufallssequenzen.
 
 Aminosaeuren unabhaengig gezogen, Laengen an die Decke angepasst.
 Beantwortet im Panel die unterste Frage: hat das Modell ueberhaupt etwas
@@ -11,9 +11,10 @@ Der Boden ist eine Leiter, und das hier ist die unterste Sprosse:
     uniprot     echte Nicht-AMP-Fragmente -- spezifisch?
 
 Die mittlere Sprosse steckt schon im ShuffleScorer und wird hier nicht
-gebaut. Dieses Modul liegt trotz fehlender externer Quelle in extern/, weil
-extern/ der Ort fuer Datensatzbau ist; panel/ bewertet nur.
+gebaut. Dieses Modul liegt trotz fehlender externer Quelle in extern/,
+weil extern/ der Ort fuer Datensatzbau ist; panel/ bewertet nur.
 """
+
 
 from __future__ import annotations
 
@@ -67,13 +68,15 @@ def baue_random_len(
     laengen = rng.choice(pool, size=n)
     seqs = ["".join(rng.choice(alphabet, size=int(L), p=p)) for L in laengen]
 
-    df = pd.DataFrame({"sequence": seqs}).drop_duplicates().reset_index(drop=True)
+    df = pd.DataFrame({"sequence": seqs}
+                      ).drop_duplicates().reset_index(drop=True)
     df["sequence_length"] = df["sequence"].str.len()
     df.insert(0, "id", [f"RANDOM_{i:05d}" for i in range(len(df))])
 
     print(f"[zufall] Komposition: {quelle}")
     print(f"[zufall] {n} gezogen -> {len(df)} nach Deduplizierung")
     print(f"[zufall] Laenge: Median {df['sequence_length'].median():.0f}, "
-          f"min {df['sequence_length'].min()}, max {df['sequence_length'].max()}")
+          f"min {df['sequence_length'].min()}, max "
+          f"{df['sequence_length'].max()}")
     schreibe(df, out_fasta or SPLIT_DIR / "random_len.fasta")
     return df

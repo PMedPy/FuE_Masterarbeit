@@ -1,13 +1,18 @@
-"""Weiterer Test mit 8M Modell. Untersuchung mit 100 Epochen und loss_weight scheme 'min.snr' """
+"""07: Weiterer Test mit 8M Modell. Untersuchung mit 100 Epochen
+und loss_weight scheme 'min.snr'
+"""
 
 
+# === 0 Importe ===
 
+# Extern:
 import matplotlib
 matplotlib.use("Agg")      # kein Display auf dem Cluster
 
 import torch
 from torch.utils.data import DataLoader, Subset
 
+# Aus Projekt:
 from aguirre.config import Config
 from aguirre.data import Data_coordinator
 from aguirre.denoiser import build_denoiser
@@ -15,6 +20,7 @@ from aguirre.esm_wrapper import ESMWrapper
 from aguirre.trainer import RunManager, Trainer
 
 
+# === 1 Aufbau ===
 
 # Config
 cfg = Config()
@@ -31,6 +37,9 @@ model = build_denoiser(cfg, wrapper.model)
 del wrapper
 
 torch.manual_seed(cfg.seed)
+
+
+# === 2 Training ===
 
 # RunManager und Trainer
 run_manager = RunManager(cfg= cfg, run_name= "min_snr_test_run")

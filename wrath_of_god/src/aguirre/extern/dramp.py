@@ -1,7 +1,7 @@
-"""dramp.py -- DRAMP general_amps.xlsx in zwei CSVs.
+"""dramp: DRAMP general_amps.xlsx in zwei CSVs.
 
-DRAMP liefert keine strukturierten Messungen, sondern Freitext. Deshalb zwei
-Ausgaben mit verschiedenem Anspruch:
+DRAMP liefert keine strukturierten Messungen, sondern Freitext. Deshalb
+zwei Ausgaben mit verschiedenem Anspruch:
 
     dramp_novelty.csv     Alle Sequenzen, moeglichst inklusiv. Referenz fuer
                           max_ident_bekannt
@@ -12,15 +12,21 @@ Ausgaben mit verschiedenem Anspruch:
 
 Das Freitextformat von Target_Organism:
 
-    Gram-positive bacteria: Staphylococcus simulans 22 (MIC=0.304 µg/ml), ...
-    Human pathogens: L100 Staphylococcus aureus ATCC6538P (MIC<=0.13 µg/ml), ...
-    Bifidobacterium longum (strain: ATCC 15707) (MIC=75 µg/ml), ...
+    Gram-positive bacteria: Staphylococcus simulans 22 (MIC=0.304
+    µg/ml), ... Human pathogens: L100 Staphylococcus aureus ATCC6538P
+    (MIC<=0.13 µg/ml), ... Bifidobacterium longum (strain: ATCC 15707)
+    (MIC=75 µg/ml), ...
 
-Kategorie-Praefixe, Stamm-IDs vor und hinter dem Artnamen, abgekuerzte Genera,
-Kommata innerhalb von Klammern -- und elf Schreibweisen fuer drei Einheiten,
-darunter zwei verschiedene Unicode-Mu-Zeichen (U+03BC und U+00B5).
+Kategorie-Praefixe, Stamm-IDs vor und hinter dem Artnamen, abgekuerzte
+Genera, Kommata innerhalb von Klammern -- und elf Schreibweisen fuer
+drei Einheiten, darunter zwei verschiedene Unicode-Mu-Zeichen (U+03BC
+und U+00B5).
 """
 
+
+# === 0 Importe ===
+
+# Extern:
 from __future__ import annotations
 
 import re
@@ -28,19 +34,23 @@ from pathlib import Path
 
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.config import DB_CACHE_DIR, DB_EXTERN_DIR
 # mw_aus_sequenz wird geteilt, damit DBAASP und DRAMP dasselbe
 # Molekulargewicht liefern. Bewusst importiert statt kopiert.
 from aguirre.extern.dbaasp import mw_aus_sequenz
+
+
+# === 1 Pfade ===
 
 GENERAL_XLSX = DB_CACHE_DIR / "dramp" / "general_amps.xlsx"
 PATENT_XLSX = DB_CACHE_DIR / "dramp" / "patent_amps.xlsx"
 
 KANONISCH = re.compile(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
 
-# Nur die drei Spezies, die APEX und ANIA gemeinsam abdecken. Abkuerzungen
-# mitgedacht: DRAMP schreibt mal "Staphylococcus aureus", mal "S. aureus".
-# Verwendung von re.compile um Alias abzudecken:
+# Nur die drei Spezies, die APEX und ANIA gemeinsam abdecken.
+# Abkuerzungen mitgedacht: DRAMP schreibt mal "Staphylococcus aureus",
+# mal "S. aureus". Verwendung von re.compile um Alias abzudecken:
 ZIEL_RE = {
     "Escherichia coli": re.compile(
         r"(?:Escherichia\s+coli|\bE\.\s*coli)", re.I),
@@ -50,8 +60,8 @@ ZIEL_RE = {
         r"(?:Pseudomonas\s+aeruginosa|\bP\.\s*aeruginosa)", re.I),
 }
 
-# MIC(?!\d) schliesst MIC50 und MIC90 aus -- das sind Populationsstatistiken
-# und kein MIC-Werte. 
+# MIC(?!\d) schliesst MIC50 und MIC90 aus -- das sind
+# Populationsstatistiken und kein MIC-Werte.
 MIC_RE = re.compile(
     r"MIC(?!\d)\s*(?P<rel>[=<>≤≥~]{0,2})\s*"
     r"(?P<wert>\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?)\s*"
@@ -59,8 +69,8 @@ MIC_RE = re.compile(
     re.I,
 )
 
-# Elf Schreibweisen, drei echte Einheiten. mg/L ist numerisch identisch mit
-# µg/ml, µmol/L identisch mit µM, 1 pmol/ml entspricht 1 nM.
+# Elf Schreibweisen, drei echte Einheiten. mg/L ist numerisch identisch
+# mit µg/ml, µmol/L identisch mit µM, 1 pmol/ml entspricht 1 nM.
 EINHEITEN = {
     "ug/ml": ("ug_ml", 1.0), "ug/l": ("ug_ml", 0.001),
     "mg/l": ("ug_ml", 1.0), "mg/ml": ("ug_ml", 1000.0),
@@ -73,25 +83,31 @@ ZENSUR = {"=": "=", "": "=", "<": "<", "≤": "<", "<=": "<",
           ">": ">", "≥": ">", ">=": ">", "~": "~"}
 
 
+# === 2 Helfer-Funktionen ===
 def _norm(v) -> str:
-    """Zellwert zu getrimmtem String. DRAMP hat viele Werte mit Leerzeichen
-    am Ende -- "Linear " und "Linear" sind dort zwei verschiedene Kategorien."""
+    """Zellwert zu getrimmtem String. DRAMP hat viele Werte mit
+    Leerzeichen am Ende -- "Linear " und "Linear" sind dort zwei
+    verschiedene Kategorien.
+    """
     return str(v).strip() if pd.notna(v) else ""
 
 
 def _einheit(roh: str) -> tuple[str | None, float]:
     """Rohschreibweise auf (Zieleinheit, Faktor) abbilden.
 
-    Beide Mu-Zeichen werden zu "u" normalisiert: U+00B5 MICRO SIGN und
-    U+03BC GREEK SMALL LETTER MU sehen identisch aus und kommen beide vor.
+    Beide Mu-Zeichen werden zu "u" normalisiert: U+00B5 MICRO SIGN
+    und U+03BC GREEK SMALL LETTER MU sehen identisch aus und kommen
+    beide vor.
     """
     k = roh.strip().rstrip(".").lower().replace("µ", "u").replace("μ", "u")
     return EINHEITEN.get(k, (None, 1.0))
 
 
 def _wert(roh: str) -> float | None:
-    """Zahl aus dem Rohstring. Bei einem Bereich das GEOMETRISCHE Mittel --
-    MIC ist log-verteilt, das arithmetische Mittel waere dort verzerrt."""
+    """Zahl aus dem Rohstring. Bei einem Bereich das GEOMETRISCHE
+    Mittel -- MIC ist log-verteilt, das arithmetische Mittel waere
+    dort verzerrt.
+    """
     t = roh.replace(",", ".").replace("–", "-")
     teile = [p.strip() for p in t.split("-") if p.strip()]
     try:
@@ -122,14 +138,15 @@ def _spezies(text: str) -> str | None:
 def parse_target_organism(text: str) -> list[dict]:
     """Zerlegt ein Target_Organism-Feld in einzelne Messungen.
 
-    Vorgehen: alle MIC-Vorkommen suchen, und fuer jedes den Text SEIT dem
-    vorigen Vorkommen als Organismusangabe nehmen. Dadurch kann kein
-    Messwert einem Organismus zugeordnet werden, zwischen denen ein anderer
-    Messwert steht.
+    Vorgehen: alle MIC-Vorkommen suchen, und fuer jedes den Text SEIT
+    dem vorigen Vorkommen als Organismusangabe nehmen. Dadurch kann kein
+    Messwert einem Organismus zugeordnet werden, zwischen denen ein
+    anderer Messwert steht.
 
     Returns:
-        Liste von dicts mit species, organism_raw, zensur, wert, einheit.
-        Nur Treffer fuer die drei Zielspezies mit bekannter Einheit.
+        Liste von dicts mit species, organism_raw, zensur, wert,
+        einheit. Nur Treffer fuer die drei Zielspezies mit
+        bekannter Einheit.
     """
     if not text:
         return []
@@ -150,7 +167,8 @@ def parse_target_organism(text: str) -> list[dict]:
 
         
         zensur = ZENSUR.get(m.group("rel"), "?")
-        if zensur == "=" and ("-" in m.group("wert") or "\u2013" in m.group("wert")):
+        if zensur == "=" and ("-" in m.group("wert")
+                              or "\u2013" in m.group("wert")):
             zensur = "~"
 
         # Stamm ist, was hinter dem Artnamen steht.
@@ -168,9 +186,7 @@ def parse_target_organism(text: str) -> list[dict]:
     return treffer
 
 
-# ---------------------------------------------------------------------------
-# Einlesen
-# ---------------------------------------------------------------------------
+# === 3 Einlesen ===
 
 def lade_general(pfad: Path | None = None) -> pd.DataFrame:
     """Liest general_amps.xlsx und trimmt Spaltennamen."""
@@ -188,19 +204,19 @@ def lade_general(pfad: Path | None = None) -> pd.DataFrame:
 def lade_patent(pfad: Path | None = None) -> pd.DataFrame:
     """Liest patent_amps.xlsx und trimmt Spaltennamen.
 
-    Der Patentsatz ist der groesste Block von DRAMP und traegt Sequenzen, die
-    in keiner der anderen Quellen stehen: 18 715 Eintraege, 16 586 eindeutige
-    Sequenzen (Stand DRAMP 5.0). Fuer eine Aussage über die Neuheit wichtig.
+    Der Patentsatz ist der groesste Block von DRAMP und traegt
+    Sequenzen, die in keiner der anderen Quellen stehen: 18 715
+    Eintraege, 16 586 eindeutige Sequenzen (Stand DRAMP 5.0). Fuer eine
+    Aussage ueber die Neuheit wichtig.
 
     Die Spaltennamen sind dieselben wie in general_amps.xlsx (DRAMP_ID,
-    Sequence, Sequence_Length, Name, Source), deshalb laeuft baue_novelty_csv
-    unveraendert auch auf diesem DataFrame.
+    Sequence, Sequence_Length, Name, Source), deshalb laeuft
+    baue_novelty_csv unveraendert auch auf diesem DataFrame.
 
-    Achtung Lizenz: fuer die Patentdaten verlangt DRAMP eine Autorisierung,
-    die CC-BY-4.0-Freigabe gilt nur fuer general und clinical. Die Sequenzen
-    duerfen hier als Vergleichsreferenz benutzt, aber nicht mit
-    weiterveroeffentlicht werden. Siehe Abschnitt D in
-    notizen/veroeffentlichung_checkliste.md.
+    Achtung Lizenz: fuer die Patentdaten verlangt DRAMP eine
+    Autorisierung, die CC-BY-4.0-Freigabe gilt nur fuer general und
+    clinical. Die Sequenzen duerfen hier als Vergleichsreferenz benutzt,
+    aber nicht mit weiterveroeffentlicht werden.
     """
     p = Path(pfad) if pfad else PATENT_XLSX
     if not p.is_file():
@@ -213,9 +229,7 @@ def lade_patent(pfad: Path | None = None) -> pd.DataFrame:
     return df
 
 
-# ---------------------------------------------------------------------------
-# CSV 1: Novelty-Referenz
-# ---------------------------------------------------------------------------
+# === 4 CSV 1: Novelty-Referenz ===
 
 def baue_novelty_csv(
     df: pd.DataFrame | None = None,
@@ -224,9 +238,9 @@ def baue_novelty_csv(
     """Alle Sequenzen, dedupliziert. Bewusst OHNE Filter.
 
     Begruendung: die Novelty-Referenz soll maximal inklusiv sein. Ein
-    generiertes Peptid, das einem zyklischen oder modifizierten bekannten AMP
-    gleicht, ist nicht neu -- die Modifikation steht nicht in der Sequenz und
-    aendert an der Aehnlichkeit nichts.
+    generiertes Peptid, das einem zyklischen oder modifizierten
+    bekannten AMP gleicht, ist nicht neu -- die Modifikation steht nicht
+    in der Sequenz und aendert an der Aehnlichkeit nichts.
 
     Sequenzen werden grossgeschrieben, weil Kleinbuchstaben in DRAMP
     D-Aminosaeuren bezeichnen und MMseqs2 das nicht unterscheidet.
@@ -253,19 +267,19 @@ def baue_novelty_csv(
     return out
 
 
-# ---------------------------------------------------------------------------
-# CSV 2: Vergleichssatz
-# ---------------------------------------------------------------------------
+# === 5 CSV 2: Vergleichssatz ===
 
 def baue_vergleich_csv(
     df: pd.DataFrame | None = None,
     out_pfad: Path | None = None,
 ) -> pd.DataFrame:
-    """Streng gefilterte Messungen fuer die drei Zielspezies, lange Form.
+    """Streng gefilterte Messungen fuer die drei Zielspezies,
+    lange Form.
 
     Filter, jeder mit Grund:
         Linear          zyklische Peptide sind eine andere Strukturklasse,
-                        sequenzbasierte Praediktoren koennen sie nicht erfassen
+                        sequenzbasierte Praediktoren koennen sie
+                        nicht erfassen
         Stereochemie L  Kleinbuchstaben bzw. "D"/"Mix" bedeuten
                         D-Aminosaeuren; Praediktoren nehmen L an
         N-Term frei     Acylierung macht Lipopeptide, der Fettsaeurerest
@@ -274,9 +288,9 @@ def baue_vergleich_csv(
           oder Amidation
         Sequenz kanonisch   X-Platzhalter sind nicht kodierbar
 
-    Rund 4 200 DRAMP-Eintraege tragen in diesen Spalten "Not included yet" --
-    ohne Annotation ist nicht belegbar, dass ein Peptid linear und
-    unmodifiziert ist. Sie fallen daher heraus. 
+    Rund 4 200 DRAMP-Eintraege tragen in diesen Spalten "Not included
+    yet" -- ohne Annotation ist nicht belegbar, dass ein Peptid linear
+    und unmodifiziert ist. Sie fallen daher heraus.
     """
     df = lade_general() if df is None else df
 

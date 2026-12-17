@@ -1,34 +1,40 @@
-"""uniprot.py -- der Spezifitaets-Boden aus zytoplasmatischen Nicht-AMPs.
+"""uniprot: der Spezifitaets-Boden aus zytoplasmatischen Nicht-AMPs.
 
-Fragmente aus Proteinen - Sequenzen, Fragmente, keine AMPs. Beantwortet im Panel die
-Frage: ist das Panel spezifisch, oder nennt es alles Proteinartige ein AMP?
+Fragmente aus Proteinen - Sequenzen, Fragmente, keine AMPs. Beantwortet
+im Panel die Frage: ist das Panel spezifisch, oder nennt es alles
+Proteinartige ein AMP?
 
-Konstruktion nach der ueblichen Praxis fuer AMP-Negativsets (Veltri et al.
-2018 und Folgearbeiten): zytoplasmatische Lokalisation, keine
+Konstruktion nach der ueblichen Praxis fuer AMP-Negativsets (Veltri et
+al. 2018 und Folgearbeiten): zytoplasmatische Lokalisation, keine
 AMP-Schluesselwoerter, cysteinfreie Fragmente, Laengen an das Positivset
-angepasst. Dass die Wahl der Negativ-Sampling-Methode Benchmarks verzerrt,
-ist belegt und gehoert in die Limitationen -- Sidorczuk et al., Brief
-Bioinform 23(5):bbac343 (2022),
+angepasst. Dass die Wahl der Negativ-Sampling-Methode Benchmarks
+verzerrt, ist belegt und gehoert in die Limitationen: Sidorczuk et al.,
+Brief Bioinform 23(5):bbac343 (2022),
 https://academic.oup.com/bib/article/23/5/bbac343/6703531
 
-Download (UniProt-Suchfeld, Format FASTA canonical, unkomprimiert, "all"):
+Download (UniProt-Suchfeld, Format FASTA canonical,
+unkomprimiert, "all"):
 
     (reviewed:true) AND (cc_scl_term:SL-0086) AND (length:[150 TO 2000])
     NOT (cc_scl_term:SL-0243)
     NOT (keyword:antimicrobial) NOT (keyword:antibiotic)
     NOT (keyword:fungicide)
 
-SL-0086 ist Cytoplasm, SL-0243 ist Secreted. 
+SL-0086 ist Cytoplasm, SL-0243 ist Secreted.
 Die Zufallsauswahl macht dieses Modul mit festem Seed.
 """
 
-from __future__ import annotations
 
+# === 0 Importe ===
+
+# Extern:
+from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+# Aus Projekt:
 from aguirre.config import Config, SPLIT_DIR
 from aguirre.evaluation import KnownAMPSimilarityScorer
 from aguirre.extern.apd import lese_fasta
@@ -36,6 +42,8 @@ from aguirre.extern.apd import lese_fasta
 KANONISCH = set("ACDEFGHIKLMNPQRSTVWY")
 VERBOTEN_IM_FRAGMENT = set("C")
 
+
+# === 1 Bausteine ===
 
 def laengen_pool(
     quelle: Path | None = None,
@@ -47,12 +55,12 @@ def laengen_pool(
 
     Quelle ist real_amps_test, also die Decke.
 
-    Gezogen wird mit Zuruecklegen aus den TATSAECHLICHEN Laengen, nicht aus
-    einer angepassten Verteilung. 
+    Gezogen wird mit Zuruecklegen aus den TATSAECHLICHEN Laengen, nicht
+    aus einer angepassten Verteilung.
 
     min_len/max_len begrenzen den Pool, Default 5 bis 50. Grund:
-    real_amps_test reicht von 1 bis 190 Resten, die generierten Mengen gehen
-    nur bis 50, und cfg.apex_max_len steht ebenfalls auf 50.
+    real_amps_test reicht von 1 bis 190 Resten, die generierten Mengen
+    gehen nur bis 50, und cfg.apex_max_len steht ebenfalls auf 50.
     """
     quelle = Path(quelle or SPLIT_DIR / "real_amps_test.csv")
     df = pd.read_csv(quelle)
@@ -64,22 +72,26 @@ def laengen_pool(
     if max_len is not None:
         L = L[L <= max_len]
     if L.empty:
-        raise ValueError(f"Laengenpool leer nach Filter [{min_len}, {max_len}].")
+        raise ValueError(
+            f"Laengenpool leer nach Filter [{min_len}, {max_len}].")
     return L.to_numpy()
 
 
 def _akzession(header: str) -> str:
-    """sp|P12345|NAME_HUMAN ... -> P12345. Faellt auf den ersten Token zurueck."""
+    """sp|P12345|NAME_HUMAN ... -> P12345. Faellt auf den ersten
+    Token zurueck.
+    """
     teile = header.split("|")
     return teile[1] if len(teile) >= 2 else header.split()[0]
 
 
 def _freie_laeufe(seq: str) -> list[tuple[int, int]]:
-    """Maximale Teilstuecke ohne Cystein und ohne nicht-kanonische Zeichen.
+    """Maximale Teilstuecke ohne Cystein und ohne
+    nicht-kanonische Zeichen.
 
-    Gibt [(start, ende)) zurueck. In einem Durchgang laesst sich damit sagen,
-    wo ueberhaupt ein Fragment der Laenge L liegen kann, statt fuer jedes L
-    alle Startpunkte einzeln zu pruefen.
+    Gibt [(start, ende)) zurueck. In einem Durchgang laesst sich damit
+    sagen, wo ueberhaupt ein Fragment der Laenge L liegen kann, statt
+    fuer jedes L alle Startpunkte einzeln zu pruefen.
     """
     laeufe, start = [], 0
     for i, c in enumerate(seq):
@@ -92,6 +104,8 @@ def _freie_laeufe(seq: str) -> list[tuple[int, int]]:
     return laeufe
 
 
+# === 2 Boden bauen ===
+
 def baue_uniprot_boden(
     proteine_fasta: Path,
     n: int = 5000,
@@ -103,19 +117,20 @@ def baue_uniprot_boden(
     seed: int | None = None,
     out_fasta: Path | None = None,
 ) -> pd.DataFrame:
-    """Ein Fragment je Protein aus zytoplasmatischen Nicht-AMP-Proteinen.
+    """Ein Fragment je Protein aus zytoplasmatischen
+    Nicht-AMP-Proteinen.
 
     `rand` schneidet beide Enden ab. Am N-Terminus sitzen Signal- und
     Transitpeptide -- ausgerechnet die membraninteragierenden, haeufig
-    kationischen Abschnitte, die in einem Negativset nichts verloren haben.
-    Plus das Start-Methionin.
+    kationischen Abschnitte, die in einem Negativset nichts verloren
+    haben. Plus das Start-Methionin.
 
     Cystein faellt raus, weil viele AMPs disulfidstabilisiert sind
     (Defensine); ein cysteinreiches Fragment kann dem Panel AMP-artig
     vorkommen, und dann misst der Boden nicht Spezifitaet.
 
-    Passt kein cysteinfreies Fenster der gezogenen Laenge in den Kern, wird
-    das PROTEIN uebersprungen und nicht die Laenge verkuerzt.
+    Passt kein cysteinfreies Fenster der gezogenen Laenge in den Kern,
+    wird das PROTEIN uebersprungen und nicht die Laenge verkuerzt.
 
     Args:
         proteine_fasta: UniProt-Download, Query im Modul-Docstring.
@@ -124,8 +139,8 @@ def baue_uniprot_boden(
         rand: abgeschnittene Reste je Ende.
         min_len, max_len: Laengenfenster des Pools, siehe laengen_pool.
         referenz_fasta: wenn gesetzt, wird max_ident_bekannt gegen diese
-            Referenz berechnet und als SPALTE ergaenzt. Default None, damit
-            der Bau auch ohne MMseqs2 durchlaeuft.
+            Referenz berechnet und als SPALTE ergaenzt. Default None,
+            damit der Bau auch ohne MMseqs2 durchlaeuft.
         seed: Default Config().seed.
 
     Returns:
@@ -159,8 +174,10 @@ def baue_uniprot_boden(
             continue
 
         # Startpunkt gleichverteilt ueber alle gueltigen Positionen.
-        gewichte = np.array([b - a - laenge + 1 for a, b in moeglich], dtype=float)
-        lauf = moeglich[int(rng.choice(len(moeglich), p=gewichte / gewichte.sum()))]
+        gewichte = np.array(
+            [b - a - laenge + 1 for a, b in moeglich], dtype=float)
+        lauf = moeglich[int(rng.choice(
+            len(moeglich), p=gewichte / gewichte.sum()))]
         start = int(rng.integers(lauf[0], lauf[1] - laenge + 1))
 
         treffer.append({"protein": _akzession(header), "start": rand + start,
@@ -181,7 +198,8 @@ def baue_uniprot_boden(
         print(f"[uniprot] WARNUNG: nur {len(df)} von {n} erreicht. Mehr "
               "Proteine laden oder rand verkleinern.")
     print(f"[uniprot] Laenge: Median {df['sequence_length'].median():.0f}, "
-          f"min {df['sequence_length'].min()}, max {df['sequence_length'].max()}")
+          f"min {df['sequence_length'].min()}, max "
+          f"{df['sequence_length'].max()}")
     if referenz_fasta is not None:
         df = ergaenze_identitaet(df, Path(referenz_fasta), cfg)
 
@@ -189,16 +207,18 @@ def baue_uniprot_boden(
     return df
 
 
+# === 3 Nachbereitung ===
+
 def ergaenze_identitaet(df: pd.DataFrame, referenz: Path,
                         cfg: Config | None = None) -> pd.DataFrame:
     """Haengt max_ident_bekannt an -- als Zahl, nicht als Urteil.
 
-    Kryptische AMPs sind real: antimikrobielle Abschnitte stecken auch in
-    gewoehnlichen Proteinen.
+    Kryptische AMPs sind real: antimikrobielle Abschnitte stecken auch
+    in gewoehnlichen Proteinen.
 
     Zur Einordnung der Schwellen: das Mass ist fident * qcov, 0.5 heisst
-    also etwa 100 % Identitaet ueber die halbe Sequenz oder 71 % ueber 71 %.
-    Torres' eigenes Neuheitskriterium liegt bei 0.6
+    also etwa 100 % Identitaet ueber die halbe Sequenz oder 71 % ueber
+    71 %. Torres' eigenes Neuheitskriterium liegt bei 0.6
     (cfg.similarity_max_ident).
     """
     cfg = cfg or Config()
@@ -215,7 +235,8 @@ def ergaenze_identitaet(df: pd.DataFrame, referenz: Path,
     df = df.reset_index(drop=True)
     werte = scorer.score(df["sequence"].tolist())
     if len(werte) != len(df):
-        raise ValueError(f"score() gab {len(werte)} Zeilen fuer {len(df)} Sequenzen.")
+        raise ValueError(
+            f"score() gab {len(werte)} Zeilen fuer {len(df)} Sequenzen.")
     df = df.join(werte.reset_index(drop=True))
 
     spalte = scorer.columns[0]
