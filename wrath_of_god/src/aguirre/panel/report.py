@@ -150,10 +150,7 @@ SPALTEN_SPEC: dict[str, tuple[str, ...] | str] = {
 # tabelle_t8_methionin stellt beide gegeneinander; SPALTEN bleibt die
 # Hauptzahl und Grundlage von is_amp.
 #
-# Aus SPALTEN abgeleitet und nicht abgeschrieben, damit eine spaeter
-# ergaenzte Spalte in beiden Varianten auftaucht.
-#
-# Beide Eintraege werden getauscht, aber aus verschiedenen Gruenden:
+# Beide Eintraege werden getauscht:
 # eine fehlende VOTE-Spalte lehnt VoteRule laut ab, da faellt eine
 # vergessene Umstellung sofort auf. Eine fehlende HEMO-Spalte liefert
 # ueber _spalte() stillschweigend NaN, beabsichtigt, weil ein Lauf ohne
@@ -189,7 +186,7 @@ def spalten_flach(
 # Als Parameter in jeder Funktion.
 DECKE = "test_amps"
 
-# Spezifitaetskontrollen. Jede beantwortet eine andere billige
+# Spezifitaetskontrollen. Jede beantwortet eine andere
 # Erklaerung fuer ein gutes Ergebnis: uniprot "sagt das Panel zu jedem
 # Protein ja?", random_len "reicht die richtige Laenge?", shuffled
 # "liest es ueberhaupt die Reihenfolge, oder nur die Komposition?".
@@ -971,7 +968,7 @@ def tabelle_t7_tests(
 
     Effektstaerke immer neben dem p-Wert: bei n = 50 000 ist jeder
     Unterschied signifikant, erst Cliffs delta sagt, ob er relevant ist.
-    Die BH-Korrektur laeuft ueber das GANZE Gitter (Paare x Metriken),
+    Die BH-Korrektur laeuft ueber das ganze Gitter (Paare x Metriken),
     nicht pro Metrik.
 
     Einzige Tabelle, die nicht Sets als Zeilen hat: eine Zeile ist ein
@@ -985,8 +982,7 @@ def tabelle_t7_tests(
     Ein Paar, dessen Set fehlt, wird uebersprungen statt den Lauf
     abzubrechen. Kandidatensets sind optional. Ein Test, der nicht
     laufen konnte (leere Gruppe, konstante Werte), bekommt NaN und
-    zaehlt damit auch nicht in die BH-Korrektur: man korrigiert nicht
-    gegen Tests, die es nicht gab.
+    zaehlt damit auch nicht in die BH-Korrektur
 
     Args:
         sets: die Sets des Laufs. metriken: Spaltennamen. None ->
@@ -1412,7 +1408,7 @@ def standard_schwelle(
 
     MIC-Spalten bekommen Torres' 64 µmol/L. Perplexitaeten bekommen den
     Median des Deckensets, eine absolute PPL-Schwelle gibt es nicht, die
-    Decke IST der Massstab. Alles andere bekommt keine Linie, statt eine
+    Decke ist der Massstab. Alles andere bekommt keine Linie, statt eine
     erfundene zu zeichnen.
     """
     reg = SPALTEN if registry is None else registry
@@ -1896,7 +1892,7 @@ def plot_violin(
         Einheit wie die Rohdaten
             (also 64, nicht log10(64)) -> umgerechnet wird hier.
         farben: feste Farbzuordnung, siehe _farben.
-        xlim, ylim: Achsengrenzen; ylim in der DARGESTELLTEN Einheit.
+        xlim, ylim: Achsengrenzen; ylim in der dargestellten Einheit.
         titel: ueberschreibt den Standardtitel.
 
     Returns:

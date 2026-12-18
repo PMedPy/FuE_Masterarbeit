@@ -1,4 +1,4 @@
-"""Abschnitt 6 -- Training, Validierung, Checkpoints.
+"""Abschnitt 6: Training, Validierung, Checkpoints.
 
 Der Trainer bekommt Modell, Dataloader,
 Optimizer, Config und erbt von keinem anderen Modul.

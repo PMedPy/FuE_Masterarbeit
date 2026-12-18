@@ -43,8 +43,8 @@ def baue_random_len(
         komposition: "uniform" zieht gleichverteilt aus cfg.AS_alphabet.
 
 
-        min_len, max_len: Laengenfenster des Pools, Default 5 bis 50 --
-            siehe uniprot.laengen_pool fuer die Begruendung.
+        min_len, max_len: Laengenfenster des Pools, Default 5 bis 50.
+            Siehe uniprot.laengen_pool fuer die Begruendung.
         seed: Default Config().seed.
     """
     cfg = Config()

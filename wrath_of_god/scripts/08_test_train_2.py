@@ -15,8 +15,6 @@ from aguirre.denoiser import build_denoiser
 from aguirre.esm_wrapper import ESMWrapper
 from aguirre.trainer import RunManager, Trainer
 
-
-
 # Config
 cfg = Config()
 cfg.objective = "pred_v"     # direkt nach Config(), vor allem anderen

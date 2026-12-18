@@ -40,6 +40,7 @@ liegt als data_tracked/torres_cellbiomaterial.csv, mit ihren eigenen
 APEX-MICs und ppl-Werten (siehe Quercheck in Abschnitt 2).
 """
 
+
 import json
 import os
 import platform
@@ -81,7 +82,8 @@ def git_stand(projekt):
             "dirty": bool(g("status", "--porcelain")) if commit else None}
 
 
-#===0. Config anpassen, Pfade + Definitionen===
+#=== 0 Config anpassen, Pfade + Definitionen ===
+
 laufname = f"eval_panel_{datetime.now():%Y-%m-%d_%H%M}"
 RUN_PATH = RUNS_DIR / laufname
 RUN_PATH.mkdir(parents=True, exist_ok=False)
@@ -121,7 +123,8 @@ cfg.amp_referenz_fasta = BEKANNT_FASTA
 
 ANIA_CSV = TRACKED_DIR / "ania_preds.csv"                 # TODO: Batch-Lauf
 
-#===1. Bewertungsmengen===
+#=== 1 Bewertungsmengen ===
+
 fehlend = [
     q for q in (
         TRAIN_FASTA,
@@ -173,7 +176,8 @@ sets = {
     # "shuffled": SequenceSet.from_fasta(path=SHUFFLED_PATH, name="Permutiert"),
 }
 
-#===2. Evaluation: bestehende + Panel-Scorer===
+#=== 2 Evaluation: bestehende + Panel-Scorer ===
+
 # ident_bekannt bleibt aus baue_scorer und zeigt jetzt auf amps_bekannt.fasta
 # (in Abschnitt 0 gesetzt): DBAASP, DRAMP general, DRAMP patent und APD,
 # 41 791 Sequenzen. Ohne den Patentsatz waeren es 26 853 und die Neuheit

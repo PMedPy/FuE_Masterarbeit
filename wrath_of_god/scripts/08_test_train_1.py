@@ -3,7 +3,6 @@ loss_weight scheme 'min.snr', und pred_noise
 """
 
 
-
 import matplotlib
 matplotlib.use("Agg")      # kein Display auf dem Cluster
 
@@ -15,8 +14,6 @@ from aguirre.data import Data_coordinator
 from aguirre.denoiser import build_denoiser
 from aguirre.esm_wrapper import ESMWrapper
 from aguirre.trainer import RunManager, Trainer
-
-
 
 # Config
 cfg = Config()

@@ -53,8 +53,8 @@ n_vorher = len(series)
 
 # Unterer Laengenfilter: unter 6 Residuen ist kein funktionales Peptid.
 # Die obere Grenze (pep_max_len) wird hier absichtlich nicht angewandt.
-# Sie gehoert zum Modell, nicht zu den Rohdaten, und greift erst in 04
-# bzw. im Training. So bleibt die FASTA fuer verschiedene
+# Sie gehoert zum Modell, nicht zu den Rohdaten, und greift erst in
+# 04 bzw. im Training. So bleibt die FASTA fuer verschiedene
 # Modell-Laengen nutzbar.
 series = series[series.str.len() >= cfg.pep_min_len]
 

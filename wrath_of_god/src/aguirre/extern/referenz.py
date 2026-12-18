@@ -23,7 +23,7 @@ Eine Novelty-Referenz soll aber vollstaendig sein.
 
 Nicht gefiltert wird nach Modifikationen, Laenge oder kanonischen
 Zeichen. Alles wird grossgeschrieben, weil MMseqs2 Gross- und
-Kleinschreibung nicht unterscheidet -- damit fallen D-Aminosaeuren
+Kleinschreibung nicht unterscheidet , damit fallen D-Aminosaeuren
 (klein geschrieben in DBAASP) mit ihren L-Varianten zusammen, was hier
 richtig ist: dieselbe Sequenz ist stereochemisch Unabhaengig.
 """
@@ -160,8 +160,8 @@ def baue_real_amps_test(
     gesehen hat.
 
     real_amps_test = Torres-Testsplit + amps_bekannt ohne alles, was in
-    den ausgeschlossenen Splits steht. Dedupliziert wird EXAKT, nicht
-    ueber Aehnlichkeit -- so hat Torres es bei seinen generierten
+    den ausgeschlossenen Splits steht. Dedupliziert wird exakt, nicht
+    ueber Aehnlichkeit, so hat Torres es bei seinen generierten
     Sequenzen auch gemacht (Siehe Repository von Torres et al |
     https://github.com/programmablebio/amp-diffusion). Nahe Verwandte
     des Trainingssets bleiben also drin; wie viel Restverwandtschaft das

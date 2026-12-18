@@ -138,8 +138,8 @@ def hole_detail(
 ) -> dict:
     """Den Detaildatensatz eines Peptids (Stufe 2).
 
-    Hier liegen targetActivities (MIC) und hemoliticCytotoxicActivities
-    -- in der Listenantwort stehen sie nicht.
+    Hier liegen targetActivities (MIC) und hemoliticCytotoxicActivities.
+    In der Listenantwort stehen sie nicht.
     """
     antwort = _get(f"{BASIS_URL}/{peptid_id}")
     if roh_pfad is not None:
@@ -277,7 +277,7 @@ def hole_spezies_listen(
 
     Returns:
         DataFrame der vereinigten Treffer (dedupliziert ueber id), mit
-        einer Zusatzspalte "gefunden_fuer" -- den Spezies, unter denen
+        einer Zusatzspalte "gefunden_fuer", den Spezies, unter denen
         das Peptid auftauchte, als komma-getrennter String.
     """
     teile: list[pd.DataFrame] = []
@@ -523,8 +523,8 @@ def mw_aus_sequenz(seq: str | None) -> float | None:
     genau eines. Nicht-kanonische Buchstaben (B, J, O, U, X, Z) -> None,
     dort ist das MW aus der Sequenz nicht bestimmbar.
 
-    Terminale Modifikationen sind NICHT beruecksichtigt
-    -- unterhalb jeder Relevanz fuer eine MIC-Umrechnung.
+    Terminale Modifikationen sind nicht beruecksichtigt,
+    unterhalb jeder Relevanz fuer eine MIC-Umrechnung.
     """
     if not seq:
         return None

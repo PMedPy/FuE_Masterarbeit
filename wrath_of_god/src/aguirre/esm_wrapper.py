@@ -138,27 +138,27 @@ class ESMWrapper(nn.Module):
     @torch.no_grad()
     def decode(self, reps: torch.Tensor,
                lengths: List[int], names: List[str] = None) -> dict:
-        """## Decoder. Benutzt Language Modeling Head (LM-Head) von
+        """Decoder. Benutzt Language Modeling Head (LM-Head) von
         ESM-2 in gewuenschter Modellgroesse (8M, 150M oder 650M), um
         Sequenz aus Embeddingraum (320, 640 oder 1280) in Sequenzstring
         zu uebersetzen.
 
-        ### Introduction:
-        - Lm-Head gibt wahrscheinlichste Aminosaeure an den jeweiligen
-          Positionen aus.
-        - Head, nur mit:  Linear -> GELU -> LayerNorm -> Linear,
-          keine Attention-Layer.
+        Introduction:
+            - Lm-Head gibt wahrscheinlichste Aminosaeure an den jeweiligen
+              Positionen aus.
+            - Head, nur mit:  Linear -> GELU -> LayerNorm -> Linear,
+              keine Attention-Layer.
 
-        ### Args:
-        - Representations: torch.Tensor, shape (B, L_max, D)
-          (Embeddings aus Encode oder generierte Sequenzen in
-          Embeddingraum aus dem Diffusionsmodell)
-        - lengths: Liste aus Integer, Laengen der AMPs aus Encode, oder
-          dem Diffusionsmodell fuer Abschneiden der Paddingsequenzen.
-        - names: Liste an Strings: Bezeichnung fuer decodierte Sequenzen
+        Args:
+            - Representations: torch.Tensor, shape (B, L_max, D)
+              (Embeddings aus Encode oder generierte Sequenzen in
+              Embeddingraum aus dem Diffusionsmodell)
+            - lengths: Liste aus Integer, Laengen der AMPs aus Encode, oder
+              dem Diffusionsmodell fuer Abschneiden der Paddingsequenzen.
+            - names: Liste an Strings: Bezeichnung fuer decodierte Sequenzen
 
-        ### Output:
-        - Dictionairy aus  Name: Sequenz als String
+        Output:
+            - Dictionairy aus  Name: Sequenz als String
         """
         
         names = names or [f"Sequenz {i+1}" for i in range(reps.size(0))]

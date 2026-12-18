@@ -1,4 +1,4 @@
-"""tool_val.py -- gemessene MICs gegen APEX und ANIA.
+"""tool_val: gemessene MICs gegen APEX und ANIA.
 
 Der Datensatz fuer den Praediktorenvergleich: Peptide mit GEMESSENER MIC
 aus den Datenbanken, dazu die Vorhersagen beider Werkzeuge. Er
@@ -517,7 +517,7 @@ def bayes_tabelle(df: pd.DataFrame,
             teil = alle[alle["art"] == "beob"]
             if len(teil) < 10:
                 continue
-            # NUR unzensierte Punkte -- Begruendung im Docstring von
+            # Nur unzensierte Punkte -- Begruendung im Docstring von
             # posterior_gitter. Die zensierten kommen als Trefferquote
             # daneben, nicht in den Faktor.
             p = posterior_gitter(teil["r"].to_numpy(), teil["art"].to_numpy())

@@ -1070,7 +1070,6 @@ class AntiBP3Kopf(SubprocessScorer):
         kopf: "gp", "gn" oder "gv".
         env: Conda-Umgebung des Tools.
     """
-
     S_WERT: ClassVar[dict[str, int]] = {"gp": 1, "gn": 2, "gv": 3}
     CSV_SPALTEN: ClassVar[list[str]] = [
         "Seq ID", "Sequence", "ML Score", "Prediction"]

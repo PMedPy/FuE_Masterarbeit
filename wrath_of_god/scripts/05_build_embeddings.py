@@ -4,7 +4,6 @@ Fuenfter Schritt. Schickt jede Sequenz einmal durch ESM-2 und legt
 die Embeddings als Tensor-Datei ab, damit das Training sie nur noch
 lesen muss.
 
-
 Der Cache enthaelt rohe Embeddings, nicht standardisierte. Nur so bleibt
 der Schalter standardize=True/False im Data_coordinator moeglich, und
 mu/sigma lassen sich austauschen, ohne ESM neu laufen zu lassen.
@@ -20,6 +19,7 @@ Inhalt jeder Datei (dict):
 
 Die drei Eintraege sind zeilenweise ausgerichtet: emb[i] gehoert zu
 ids[i] und hat lengths[i] echte Residuen.
+
 
 Zwei Entwurfsentscheidungen, die im Code leicht zu uebersehen sind:
 

@@ -379,7 +379,7 @@ class Sampler:
         emb = torch.cat(out, dim=0)                               # (N, L, D)
 
         # Plausibilitaet der Standardisierung: der Checkpoint sagt
-        # nicht, ob der Lauf standardisiert war -- das Ergebnis sagt es,
+        # nicht, ob der Lauf standardisiert war: das Ergebnis sagt es,
         # denn im Modellraum ist das Trainingsziel Streuung 1. Nur ueber
         # echte Residuen messen, sonst zieht das Padding die Streuung
         # Richtung 0.

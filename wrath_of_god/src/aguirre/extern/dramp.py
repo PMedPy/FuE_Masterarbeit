@@ -18,7 +18,7 @@ Das Freitextformat von Target_Organism:
     (MIC=75 µg/ml), ...
 
 Kategorie-Praefixe, Stamm-IDs vor und hinter dem Artnamen, abgekuerzte
-Genera, Kommata innerhalb von Klammern -- und elf Schreibweisen fuer
+Genera, Kommata innerhalb von Klammern und elf Schreibweisen fuer
 drei Einheiten, darunter zwei verschiedene Unicode-Mu-Zeichen (U+03BC
 und U+00B5).
 """
@@ -84,6 +84,7 @@ ZENSUR = {"=": "=", "": "=", "<": "<", "≤": "<", "<=": "<",
 
 
 # === 2 Helfer-Funktionen ===
+
 def _norm(v) -> str:
     """Zellwert zu getrimmtem String. DRAMP hat viele Werte mit
     Leerzeichen am Ende -- "Linear " und "Linear" sind dort zwei
@@ -104,8 +105,8 @@ def _einheit(roh: str) -> tuple[str | None, float]:
 
 
 def _wert(roh: str) -> float | None:
-    """Zahl aus dem Rohstring. Bei einem Bereich das GEOMETRISCHE
-    Mittel -- MIC ist log-verteilt, das arithmetische Mittel waere
+    """Zahl aus dem Rohstring. Bei einem Bereich das geometrische
+    Mittel: MIC ist log-verteilt, das arithmetische Mittel waere
     dort verzerrt.
     """
     t = roh.replace(",", ".").replace("–", "-")
@@ -138,7 +139,7 @@ def _spezies(text: str) -> str | None:
 def parse_target_organism(text: str) -> list[dict]:
     """Zerlegt ein Target_Organism-Feld in einzelne Messungen.
 
-    Vorgehen: alle MIC-Vorkommen suchen, und fuer jedes den Text SEIT
+    Vorgehen: alle MIC-Vorkommen suchen, und fuer jedes den Text seit
     dem vorigen Vorkommen als Organismusangabe nehmen. Dadurch kann kein
     Messwert einem Organismus zugeordnet werden, zwischen denen ein
     anderer Messwert steht.
@@ -239,7 +240,7 @@ def baue_novelty_csv(
 
     Begruendung: die Novelty-Referenz soll maximal inklusiv sein. Ein
     generiertes Peptid, das einem zyklischen oder modifizierten
-    bekannten AMP gleicht, ist nicht neu -- die Modifikation steht nicht
+    bekannten AMP gleicht, ist nicht neu, die Modifikation steht nicht
     in der Sequenz und aendert an der Aehnlichkeit nichts.
 
     Sequenzen werden grossgeschrieben, weil Kleinbuchstaben in DRAMP
@@ -289,7 +290,7 @@ def baue_vergleich_csv(
         Sequenz kanonisch   X-Platzhalter sind nicht kodierbar
 
     Rund 4 200 DRAMP-Eintraege tragen in diesen Spalten "Not included
-    yet" -- ohne Annotation ist nicht belegbar, dass ein Peptid linear
+    yet", ohne Annotation ist nicht belegbar, dass ein Peptid linear
     und unmodifiziert ist. Sie fallen daher heraus.
     """
     df = lade_general() if df is None else df

@@ -67,6 +67,7 @@ def _yaml_safe(obj):
 class Config:
     """Alle Hyperparameter an einer Stelle."""
     # --- Grunlegendes ---
+
     seed: int = 666
     AS_alphabet: str = "LAGVSERTIDPKQNFYMHWC"
     # "esm2_t33_650M_UR50D" oder "esm2_t6_8M_UR50D"
@@ -81,6 +82,7 @@ class Config:
         else "mps" if torch.backends.mps.is_available() 
         else "cpu"
         )
+    
     # --- Architektur ---
     n_esm_layers: int | None = None
     
@@ -188,7 +190,6 @@ class Config:
     shuffle_score_min_distinct: int = 12_500
 
     # --- Serialisierung ---
-
     def to_yaml(self, path: str | Path) -> Path:
         """Config nach YAML schreiben -- die Provenienz eines Laufs.
 

@@ -1,4 +1,4 @@
-"""Score-Cache fuer den Eval-Lauf warmrechnen -- ein Scorer je Job.
+"""19: Score-Cache fuer den Eval-Lauf warmrechnen, ein Scorer je Job.
 
 Der Evaluator-Cache ist **allein ueber die Sequenz geschluesselt**, eine
 Datei je `scorer.fingerprint`. Daraus folgt alles Weitere:

@@ -55,7 +55,7 @@ def laengen_pool(
 
     Quelle ist real_amps_test, also die Decke.
 
-    Gezogen wird mit Zuruecklegen aus den TATSAECHLICHEN Laengen, nicht
+    Gezogen wird mit Zuruecklegen aus den tatsaechliche Laengen, nicht
     aus einer angepassten Verteilung.
 
     min_len/max_len begrenzen den Pool, Default 5 bis 50. Grund:
@@ -121,7 +121,7 @@ def baue_uniprot_boden(
     Nicht-AMP-Proteinen.
 
     `rand` schneidet beide Enden ab. Am N-Terminus sitzen Signal- und
-    Transitpeptide -- ausgerechnet die membraninteragierenden, haeufig
+    Transitpeptide, ausgerechnet die membraninteragierenden, haeufig
     kationischen Abschnitte, die in einem Negativset nichts verloren
     haben. Plus das Start-Methionin.
 
@@ -130,7 +130,7 @@ def baue_uniprot_boden(
     vorkommen, und dann misst der Boden nicht Spezifitaet.
 
     Passt kein cysteinfreies Fenster der gezogenen Laenge in den Kern,
-    wird das PROTEIN uebersprungen und nicht die Laenge verkuerzt.
+    wird das Protein uebersprungen und nicht die Laenge verkuerzt.
 
     Args:
         proteine_fasta: UniProt-Download, Query im Modul-Docstring.
@@ -229,7 +229,7 @@ def ergaenze_identitaet(df: pd.DataFrame, referenz: Path,
         evalue=cfg.similarity_evalue,
     )
     # score() nimmt eine Liste von Strings und gibt ein DataFrame mit
-    # RangeIndex 0..n-1 in Eingabereihenfolge zurueck -- den SequenceSet
+    # RangeIndex 0..n-1 in Eingabereihenfolge zurueck, den SequenceSet
     # packt sonst der Evaluator aus. Index vorher gleichziehen, sonst
     # verschiebt join() die Zuordnung still.
     df = df.reset_index(drop=True)
@@ -240,7 +240,7 @@ def ergaenze_identitaet(df: pd.DataFrame, referenz: Path,
     df = df.join(werte.reset_index(drop=True))
 
     spalte = scorer.columns[0]
-    # Kein Treffer ist 0.0, nicht NaN -- siehe die leere .m8 in score().
+    # Kein Treffer ist 0.0, nicht NaN -->siehe die leere .m8 in score().
     print(f"[uniprot] ueberhaupt ein Treffer gegen {Path(referenz).name}: "
           f"{int((df[spalte] > 0).sum())} von {len(df)}")
     for schwelle in (0.4, 0.5, 0.6):
